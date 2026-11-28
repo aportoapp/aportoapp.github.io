@@ -363,10 +363,10 @@ async function atualizarCotacoes(silencioso,auto){
 
 // ---------- variação do dia (cotação atual × fechamento anterior) ----------
 function variacaoDia(t){const c=(S.cotacoes||{})[t];if(!c||!c.pc||!cotAtual(c))return null;const q=pos(t,HOJE).q;return {pct:(c.p/c.pc-1)*100,val:q*(c.p-c.pc),base:q*c.pc,d:c.d,h:c.h}}
-function variacaoCarteira(){let val=0,base=0,n=0,d='',h='';for(const c of carteira()){const v=variacaoDia(c.t);if(!v)continue;val+=v.val;base+=v.base;n++;if(v.d>d)d=v.d;if((v.h||'')>h)h=v.h||''}return n?{val,pct:base?val/base*100:0,n,d,h}:null}
+function variacaoCarteira(f){let val=0,base=0,n=0,d='',h='';for(const c of carteira().filter(c=>!f||f==='todos'||c.tipo===f)){const v=variacaoDia(c.t);if(!v)continue;val+=v.val;base+=v.base;n++;if(v.d>d)d=v.d;if((v.h||'')>h)h=v.h||''}return n?{val,pct:base?val/base*100:0,n,d,h}:null}
 function rotuloDia(d){return d&&d<HOJE?'último pregão ('+dt(d).slice(0,5)+')':'hoje'}
 function sinal(v){return v>=0?'+':'−'}
-function linhaHoje(){const v=variacaoCarteira();if(!v)return '';const cor=v.val>=0?'var(--ok)':'var(--bad)';const r=rotuloDia(v.d);return `<div class="row between small" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><span class="muted">Variação ${r}${v.h&&v.d>=HOJE?' · '+new Date(v.h).toTimeString().slice(0,5):''}</span><b class="num" style="color:${cor}">${v.val>=0?'▲':'▼'} ${sinal(v.val)}${brl(Math.abs(v.val))} (${sinal(v.val)}${nf2.format(Math.abs(v.pct))}%)</b></div>`}
+function linhaHoje(f){const v=variacaoCarteira(f);if(!v)return '';const cor=v.val>=0?'var(--ok)':'var(--bad)';const r=rotuloDia(v.d);return `<div class="row between small" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><span class="muted">Variação ${r}${v.h&&v.d>=HOJE?' · '+new Date(v.h).toTimeString().slice(0,5):''}</span><b class="num" style="color:${cor}">${v.val>=0?'▲':'▼'} ${sinal(v.val)}${brl(Math.abs(v.val))} (${sinal(v.val)}${nf2.format(Math.abs(v.pct))}%)</b></div>`}
 function chipDia(t){const v=variacaoDia(t);if(!v)return '';return ` <span style="color:${v.pct>=0?'var(--ok)':'var(--bad)'}">${v.pct>=0?'▲':'▼'}${nf2.format(Math.abs(v.pct))}%</span>`}
 function pilulaHoje(){const v=variacaoCarteira();if(!v)return '';on('#pilHoje','click',()=>{UI.tab='carteira';render();window.scrollTo(0,0)});const cor=v.val>=0?'var(--ok)':'var(--bad)';return `<button id="pilHoje" class="pilula"><span class="muted">Carteira ${rotuloDia(v.d)}</span><span><b class="num" style="color:${cor}">${v.val>=0?'▲':'▼'} ${sinal(v.val)}${brl(Math.abs(v.val))} (${sinal(v.val)}${nf2.format(Math.abs(v.pct))}%)</b> <span class="muted" aria-hidden="true">›</span></span></button>`}
 function pregaoAberto(){const d=new Date();const w=d.getDay();const m=d.getHours()*60+d.getMinutes();return w>=1&&w<=5&&m>=600&&m<=1115}
@@ -514,9 +514,10 @@ async function pastaDrive(){if(C.drive&&C.drive.pasta){if(!C.drive.renomeada){tr
   let id=l.files&&l.files[0]&&l.files[0].id;
   if(!id){const c=await (await gapi('https://www.googleapis.com/drive/v3/files?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:PASTA_DRIVE,mimeType:'application/vnd.google-apps.folder'})})).json();id=c.id;}
   C.drive=Object.assign(C.drive||{},{pasta:id});salvaConta();if(l.files&&l.files[0]&&l.files[0].name!==PASTA_DRIVE)return pastaDrive();C.drive.renomeada=true;salvaConta();return id;}
-function dadosBackupTodas(){if(!S._ro)save();const todas={};META.carteiras.forEach(c=>{todas[c.id]=lerCarteira(c.id)});return {app:'Aportô',versao:2,gerado:new Date().toISOString(),meta:META,carteiras:todas};}
+function dadosBackupTodas(){if(!S._ro)save();const todas={};META.carteiras.forEach(c=>{todas[c.id]=lerCarteira(c.id)});return {app:'Aportô',versao:2,gerado:new Date().toISOString(),meta:META,carteiras:todas,investidor:C.investidor||null};}
 function temDados(){return META.carteiras.some(c=>{const d=lerCarteira(c.id);return (d.ops||[]).length||(d.provB3||[]).length})}
 function aplicarBackupTodas(o){
+  if(o.investidor){C.investidor=o.investidor;salvaConta();}
   if(o.carteiras&&o.meta){META.carteiras.forEach(c=>{try{localStorage.removeItem(chaveDe(c.id))}catch(x){}});
     for(const c of o.meta.carteiras){const d=Object.assign(clone(DEF),o.carteiras[c.id]||{});d.cfg=Object.assign(clone(DEF.cfg),(o.carteiras[c.id]||{}).cfg||{});delete d._ro;try{localStorage.setItem(chaveDe(c.id),JSON.stringify(d))}catch(x){}}
     META={carteiras:o.meta.carteiras,ativa:o.meta.carteiras[0].id};salvarMeta();S=lerCarteira(META.ativa);}
@@ -747,6 +748,7 @@ function renderNav(){
     ?`<button data-tab="${k}" ${UI.tab===k?'aria-current="page"':''}><span class="lancar">${ICON[k]}</span>${l}</button>`
     :`<button data-tab="${k}" ${UI.tab===k?'aria-current="page"':''} style="position:relative">${ICON[k]}${l}${k==='mais'&&pendencias()?`<span class="selo" aria-label="${pendencias()} pendências">${pendencias()>99?'99+':pendencias()}</span>`:''}</button>`).join('');
   $('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>{UI.tab=b.dataset.tab;if(UI.tab==='mais')UI.sub.mais=null;render();window.scrollTo(0,0)});
+  $('.brand').onclick=()=>abrirInvestidor();$('.brand').style.cursor='pointer';
   $('#btnOlho').innerHTML=S.privado
     ?'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3.1 3.6M6.1 7.9A16.6 16.6 0 0 0 3 12s4 6 9 6a9 9 0 0 0 3.4-.7"/></svg>'
     :'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -881,7 +883,7 @@ function itemProv(e){
 function vCarteira(){
   const C=carteira(); const E=entradas();
   const f=UI.sub.carteira; const L=C.filter(c=>f==='todos'||c.tipo===f);
-  const total=C.reduce((s,c)=>s+c.valor,0); const custo=C.reduce((s,c)=>s+c.custo,0);
+  const total=L.reduce((s,c)=>s+c.valor,0); const custo=L.reduce((s,c)=>s+c.custo,0);
   const ini12=addM(HOJE.slice(0,7),-11);
   on('[data-ativo]','click',e=>abrirAtivo(e.currentTarget.dataset.ativo));
   const filtrar=()=>{const el=document.getElementById('buscaCart');if(!el)return;UI.buscaCart=el.value;const q=el.value.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();let vis=0;
@@ -901,7 +903,7 @@ function vCarteira(){
       <div class="kpi"><div class="l">Resultado</div><div class="v num" style="color:${total>=custo?'var(--ok)':'var(--bad)'}">${total>=custo?'+':'−'}${brl(Math.abs(total-custo))}</div><div class="l small" style="color:${total>=custo?'var(--ok)':'var(--bad)'}">${custo?(total>=custo?'+':'')+pct((total/custo-1)*100):'—'}</div></div>
     </div>
     <div class="meta-bar" style="height:8px;margin-top:12px;position:relative" aria-hidden="true"><i style="width:${Math.min(100,custo/Math.max(total,custo,1)*100)}%;background:var(--muted);opacity:.45;position:absolute;inset:0 auto 0 0"></i><i style="width:${Math.min(100,total/Math.max(total,custo,1)*100)}%;background:${total>=custo?'var(--ok)':'var(--bad)'};opacity:.85"></i></div>
-    ${linhaHoje()}
+    ${linhaHoje(f)}
   </div>
   ${pendencias()?`<div class="alert warn" style="margin:12px 0 0"><b>Conferência com a B3:</b> ${pendencias()} pendência${pendencias()>1?'s':''} para revisar. Você pode resolver aos poucos, elas ficam guardadas. <button class="btn ghost" data-ir-conf style="padding:2px 6px">Resolver</button></div>`:''}
   ${semCot?`<div class="alert warn">${semCot} de ${C.length} ativos estão sem cotação atual e usam o último preço que você pagou, por isso patrimônio e resultado não são reais. <button class="btn ghost" id="btnCotCart" style="padding:2px 6px">Buscar cotações</button></div>`:(S.cfg.ultimaCotacao?`<p class="small muted" style="margin:8px 2px 0">Cotações da brapi atualizadas em ${dt(S.cfg.ultimaCotacao.slice(0,10))} às ${S.cfg.ultimaCotacao.slice(11,16)} (UTC).</p>`:'')}
@@ -979,6 +981,81 @@ function excluirLanc(t,k,id){
   if(!confirm(`Excluir a ${o.tipo==='C'?'compra':'venda'} de ${qtd(o.q)} ${t} em ${dt(o.d)} a R$ ${nf2.format(o.p)}?`))return;
   S.ops=S.ops.filter(x=>x.id!==id);if(o.lote&&!S.ops.some(x=>x.lote===o.lote)&&!S.eventos.some(x=>x.lote===o.lote))S.lotes=S.lotes.filter(l=>l.id!==o.lote);
   reabrirAtivo(t);toast('Lançamento excluído. Preço médio recalculado.');}
+// ===================== CADASTRO E PERFIL DO INVESTIDOR =====================
+// Perfil = Suitability no padrão da Resolução CVM 30/ANBIMA (objetivos, situação financeira e conhecimento)
+// + tolerância a risco pela escala de 13 perguntas de Grable & Lytton (1999), a mais citada e validada.
+// Perfil final = o mais conservador entre "capacidade" (CVM 30) e "tolerância" (Grable & Lytton).
+const PERFIS=['Conservador','Moderado','Arrojado'];
+const PERFIL_TXT={Conservador:'Prioriza segurança e liquidez. Aceita pouca oscilação e prefere retornos mais previsíveis.',
+  Moderado:'Busca equilíbrio entre segurança e crescimento. Aceita alguma oscilação em troca de retorno maior no médio prazo.',
+  Arrojado:'Foca em crescimento de longo prazo. Aceita oscilações maiores e perdas temporárias em busca de retorno mais alto.'};
+const Q_CVM=[
+ ['Qual é o seu principal objetivo ao investir?',[['Preservar o dinheiro, sem perdas',1],['Gerar renda extra (dividendos, aluguéis)',2],['Fazer o patrimônio crescer bastante',3]]],
+ ['Por quanto tempo você pretende deixar a maior parte do dinheiro investida?',[['Menos de 1 ano',1],['De 1 a 5 anos',2],['Mais de 5 anos',3]]],
+ ['Você tem reserva de emergência (cerca de 6 meses de gastos) guardada fora da bolsa?',[['Não tenho',1],['Tenho uma parte',2],['Tenho completa',3]]],
+ ['Quanto da sua renda mensal costuma sobrar para investir?',[['Quase nada',1],['Até 20%',2],['Mais de 20%',3]]],
+ ['Como você avalia seu conhecimento sobre o mercado financeiro?',[['Nenhum ou muito pouco',1],['Básico: entendo renda fixa, ações e FIIs',2],['Avançado: acompanho e analiso por conta própria',3]]],
+ ['Há quanto tempo você investe em ações ou fundos imobiliários?',[['Nunca investi',1],['Menos de 2 anos',2],['2 anos ou mais',3]]]];
+const Q_GL=[
+ ['Em geral, como um grande amigo descreveria você em relação a riscos?',[['Um verdadeiro apostador',4],['Topa riscos depois de pesquisar bem',3],['Cauteloso',2],['Foge de riscos',1]]],
+ ['Num programa de TV, você pode escolher um prêmio. Qual escolhe?',[['R$ 1.000 em dinheiro',1],['50% de chance de ganhar R$ 5.000',2],['25% de chance de ganhar R$ 10.000',3],['5% de chance de ganhar R$ 100.000',4]]],
+ ['Você juntou dinheiro para a viagem dos sonhos. Três semanas antes, perde o emprego. Você:',[['Cancela a viagem',1],['Faz uma viagem bem mais simples',2],['Vai como planejado, para descansar antes de procurar emprego',3],['Estende a viagem: pode ser a última chance de ir com conforto',4]]],
+ ['Se recebesse inesperadamente R$ 20.000 para investir, o que faria?',[['Deixaria na poupança ou numa aplicação garantida',1],['Investiria em títulos seguros de renda fixa',2],['Investiria em ações ou fundos de ações',3]]],
+ ['Pela sua experiência, quão à vontade você fica investindo em ações?',[['Nada à vontade',1],['Um pouco à vontade',2],['Muito à vontade',3]]],
+ ['Quando pensa na palavra “risco”, qual destas vem primeiro à cabeça?',[['Perda',1],['Incerteza',2],['Oportunidade',3],['Emoção',4]]],
+ ['Especialistas preveem alta de ouro, imóveis e bens reais, e queda dos títulos (ainda considerados seguros). Quase todo seu dinheiro está em títulos públicos. Você:',[['Mantém os títulos',1],['Vende e põe metade em aplicação segura e metade em bens reais',2],['Vende tudo e põe em bens reais',3],['Vende tudo, põe em bens reais e ainda pega empréstimo para comprar mais',4]]],
+ ['Qual destes investimentos você prefere (melhor e pior cenário em 1 ano)?',[['Ganho de R$ 200 / pior: R$ 0',1],['Ganho de R$ 800 / pior: perda de R$ 200',2],['Ganho de R$ 2.600 / pior: perda de R$ 800',3],['Ganho de R$ 4.800 / pior: perda de R$ 2.400',4]]],
+ ['Além do que você já tem, você ganhou R$ 1.000. Agora escolha:',[['Ganho certo de mais R$ 500',1],['50% de chance de ganhar mais R$ 1.000 e 50% de não ganhar nada',3]]],
+ ['Além do que você já tem, você ganhou R$ 2.000. Agora escolha:',[['Perda certa de R$ 500',1],['50% de chance de perder R$ 1.000 e 50% de não perder nada',3]]],
+ ['Você herdou R$ 100.000 com a condição de investir TUDO em uma única opção. Qual escolhe?',[['Poupança ou fundo de renda fixa',1],['Fundo que mistura ações e títulos',2],['Carteira com 15 ações',3],['Commodities como ouro, prata e petróleo',4]]],
+ ['Se tivesse que investir R$ 20.000, qual divisão acharia mais atraente?',[['60% baixo risco, 30% médio, 10% alto',1],['30% baixo risco, 40% médio, 30% alto',2],['10% baixo risco, 40% médio, 50% alto',3]]],
+ ['Um amigo geólogo monta um grupo para uma mina de ouro: se der certo, paga 50 a 100 vezes o valor; se der errado, perde tudo. Chance de sucesso: 20%. Quanto você investiria?',[['Nada',1],['Um mês de salário',2],['Três meses de salário',3],['Seis meses de salário',4]]]];
+function perfilCapacidade(p){return p<=10?'Conservador':p<=14?'Moderado':'Arrojado'}
+function perfilTolerancia(p){return p<=22?'Conservador':p<=28?'Moderado':'Arrojado'}
+function investidorBackup(){return C.investidor||null}
+function restaurarInvestidor(x){if(x){C.investidor=x;salvaConta();}}
+function investidor(){C.investidor=C.investidor||{cadastro:{},perfil:null};return C.investidor}
+function abrirInvestidor(){const I=investidor(),cd=I.cadastro||{},pf=I.perfil;const venc=pf&&(Date.now()-new Date(pf.data).getTime())>730*864e5;
+  const campo=(id,rot,tipo='text',extra='')=>`<label class="f" for="iv_${id}">${rot}</label><input id="iv_${id}" type="${tipo}" value="${esc(cd[id]||(id==='email'&&C.conta&&C.conta.email)||(id==='nome'&&C.conta&&C.conta.nome)||'')}" ${extra}>`;
+  const sel=(id,rot,ops)=>`<label class="f" for="iv_${id}">${rot}</label><select id="iv_${id}"><option value="">—</option>${ops.map(o=>`<option ${cd[id]===o?'selected':''}>${o}</option>`).join('')}</select>`;
+  sheet(`<div class="row"><svg width="48" height="48" viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="230" fill="#1E4B2C"/><use href="#glifoAporto" fill="#8AAC8B"/></svg><div><h3 style="margin:0">Investidor</h3><div class="small muted">Seus dados ficam só neste celular (e no seu backup)</div></div></div>
+  <div class="panel" style="margin-top:12px"><h3 style="margin-top:0">Perfil do investidor</h3>
+   ${pf?`<div class="row between"><div><div class="v" style="font-size:22px;font-weight:700;color:var(--grain)">${pf.final}</div><div class="small muted">respondido em ${dt(pf.data.slice(0,10))}</div></div></div>
+    <p class="small" style="margin:8px 0">${PERFIL_TXT[pf.final]}</p>
+    <div class="small muted">Capacidade e objetivos (CVM 30): <b>${pf.capacidade}</b> · Tolerância a risco (Grable & Lytton, ${pf.pontosGL} de 47): <b>${pf.tolerancia}</b></div>
+    ${pf.capacidade!==pf.tolerancia?`<div class="small muted" style="margin-top:4px">O perfil final fica no mais conservador dos dois, como recomendam as boas práticas de suitability.</div>`:''}
+    ${venc?`<div class="alert warn" style="margin-top:8px">Seu perfil tem mais de 2 anos. A CVM recomenda atualizar no máximo a cada 24 meses.</div>`:''}
+    <button class="btn sec full" style="margin-top:10px" onclick="iniciarQuestionario()">Refazer o questionário</button>`
+   :`<p class="small muted" style="margin-top:0">Descubra seu perfil em 19 perguntas rápidas (cerca de 4 minutos).</p><button class="btn gold full" onclick="iniciarQuestionario()">Descobrir meu perfil</button>`}</div>
+  <div class="panel"><h3 style="margin-top:0">Cadastro</h3>
+   ${campo('nome','Nome completo')}${campo('email','E-mail','email')}
+   <div class="grid2"><div>${campo('nasc','Data de nascimento','date')}</div><div>${campo('cpf','CPF (opcional)','text','inputmode="numeric" maxlength="14"')}</div></div>
+   <div class="grid2"><div>${campo('cidade','Cidade')}</div><div>${sel('uf','UF',['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'])}</div></div>
+   ${campo('profissao','Profissão')}
+   ${sel('renda','Renda mensal',['Até R$ 3.000','R$ 3.000 a R$ 7.000','R$ 7.000 a R$ 15.000','R$ 15.000 a R$ 30.000','Acima de R$ 30.000'])}
+   ${sel('patrimonio','Patrimônio investido',['Até R$ 50 mil','R$ 50 mil a R$ 200 mil','R$ 200 mil a R$ 1 milhão','Acima de R$ 1 milhão'])}
+   ${campo('corretoras','Corretoras que usa','text','placeholder="Ex.: Nubank, XP, Clear"')}
+   <button class="btn gold full" style="margin-top:12px" id="ivSalvar">Salvar cadastro</button></div>
+  <p class="small muted">Este perfil é educativo, para você se conhecer melhor como investidor. Não é recomendação de investimento.</p>`);
+  document.getElementById('ivSalvar').onclick=()=>{const n={};['nome','email','nasc','cpf','cidade','uf','profissao','renda','patrimonio','corretoras'].forEach(k=>{const el=document.getElementById('iv_'+k);n[k]=(el.value||'').trim()});
+    if(n.cpf&&n.cpf.replace(/\D/g,'').length!==11){toast('CPF incompleto');return}
+    I.cadastro=n;salvaConta();toast('Cadastro salvo ✓');};
+  const cpf=document.getElementById('iv_cpf');cpf.oninput=()=>{const d=cpf.value.replace(/\D/g,'').slice(0,11);cpf.value=d.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})\.(\d{3})(\d)/,'$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/,'.$1-$2')};}
+let _qz=null;
+function iniciarQuestionario(){_qz={i:0,r:[]};passoQuestionario();}
+function passoQuestionario(){const todas=[...Q_CVM.map(q=>['cvm',...q]),...Q_GL.map(q=>['gl',...q])];const n=todas.length;
+  if(_qz.i>=n)return concluirQuestionario(todas);
+  const [bloco,perg,ops]=todas[_qz.i];
+  sheet(`<div class="small muted">${bloco==='cvm'?'Parte 1 de 2 · Objetivos e situação':'Parte 2 de 2 · Tolerância a risco'} · pergunta ${_qz.i+1} de ${n}</div>
+  <div class="meta-bar" style="height:6px;margin:8px 0 14px"><i style="width:${_qz.i/n*100}%"></i></div>
+  <h3 style="margin:0 0 12px">${perg}</h3>
+  <div class="list">${ops.map(([t,v],k)=>`<button class="item" onclick="responderQuestionario(${v})"><span class="flex1">${t}</span><span class="muted">›</span></button>`).join('')}</div>
+  <div class="row between" style="margin-top:12px">${_qz.i?`<button class="btn ghost" onclick="_qz.i--;_qz.r.pop();passoQuestionario()">‹ Voltar</button>`:'<span></span>'}<button class="btn ghost" onclick="abrirInvestidor()">Sair</button></div>`);}
+function responderQuestionario(v){_qz.r.push(v);_qz.i++;passoQuestionario();}
+function concluirQuestionario(){const pc=_qz.r.slice(0,Q_CVM.length).reduce((a,b)=>a+b,0),pg=_qz.r.slice(Q_CVM.length).reduce((a,b)=>a+b,0);
+  const cap=perfilCapacidade(pc),tol=perfilTolerancia(pg),fin=PERFIS[Math.min(PERFIS.indexOf(cap),PERFIS.indexOf(tol))];
+  investidor().perfil={data:new Date().toISOString(),capacidade:cap,tolerancia:tol,final:fin,pontosCVM:pc,pontosGL:pg,respostas:_qz.r.slice()};salvaConta();_qz=null;
+  toast('Seu perfil: '+fin);abrirInvestidor();}
 function contaMovs(t){return S.ops.filter(o=>o.t===t).length+eventosAplicados().filter(e=>e.t===t||e.para===t).length}
 function historicoAtivo(t){
   const ORIG={b3:'B3',nota:'Nota',manual:'Manual',saldo:'Saldo anterior'};
@@ -1713,8 +1790,8 @@ function vConferencia(){
 function vMais(){
   const s=UI.sub.mais;
   if(!s){
-    const it=[['conferencia','Conferência com a B3','Posições x quantidades informadas pela B3','M9 12l2 2 4-4M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z'],['eventos','Eventos corporativos','Bonificações, desdobramentos, subscrições, incorporações','M4 7h16M4 12h10M4 17h7'],['ir','Relatórios e IR','Proventos por pagador para a declaração','M7 3h7l5 5v13H7zM14 3v5h5'],['metas','Metas','Renda mensal, simulador, número mágico','M12 3v18M5 10l7-7 7 7'],['config','Configurações','Alíquotas, fontes, backup','M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z']];
-    on('[data-mais]','click',e=>{UI.sub.mais=e.currentTarget.dataset.mais;render()});
+    const it=[['investidor','Perfil do investidor','Cadastro e questionário de perfil (suitability)','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0'],['conferencia','Conferência com a B3','Posições x quantidades informadas pela B3','M9 12l2 2 4-4M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z'],['eventos','Eventos corporativos','Bonificações, desdobramentos, subscrições, incorporações','M4 7h16M4 12h10M4 17h7'],['ir','Relatórios e IR','Proventos por pagador para a declaração','M7 3h7l5 5v13H7zM14 3v5h5'],['metas','Metas','Renda mensal, simulador, número mágico','M12 3v18M5 10l7-7 7 7'],['config','Configurações','Alíquotas, fontes, backup','M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z']];
+    on('[data-mais]','click',e=>{const k=e.currentTarget.dataset.mais;if(k==='investidor'){abrirInvestidor();return}UI.sub.mais=k;render()});
     return `<div class="list">${it.map(([k,t,d,p])=>`<button class="mi" data-mais="${k}"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${p}"/></svg></span><span class="flex1"><b>${t}</b><br><span class="small muted">${d}</span></span>${k==='conferencia'&&pendencias()?`<span class="selo2">${pendencias()} pendente${pendencias()>1?'s':''}</span>`:''}</button>`).join('')}</div>`;
   }
   on('#voltar','click',()=>{UI.sub.mais=null;render()});
@@ -1779,13 +1856,13 @@ function vConfig(){
   on('#btnVerAtual','click',()=>verificaAtualizacao(true));
   on('[data-cfg]','change',e=>{const k=e.target.dataset.cfg;S.cfg[k]=e.target.type==='checkbox'?e.target.checked:parseBR(e.target.value);save();toast('Configuração salva. Valores recalculados.');render()});
   // o backup leva todas as carteiras; backups antigos (de uma carteira só) continuam sendo aceitos
-  const textoBackup=()=>{if(!S._ro)save();const todas={};META.carteiras.forEach(c=>{todas[c.id]=lerCarteira(c.id)});return JSON.stringify({app:'Aportô',versao:2,gerado:new Date().toISOString(),meta:META,carteiras:todas,dados:S._ro?todas.principal:S})};
+  const textoBackup=()=>{if(!S._ro)save();const todas={};META.carteiras.forEach(c=>{todas[c.id]=lerCarteira(c.id)});return JSON.stringify({app:'Aportô',versao:2,gerado:new Date().toISOString(),meta:META,carteiras:todas,investidor:investidorBackup(),dados:S._ro?todas.principal:S})};
   on('#btnBackupArq','click',async()=>{const P=window.HVN;if(NATIVO&&P&&P.Filesystem&&P.Share){try{const nome=`aporto-backup-${HOJE}.json`;const w=await P.Filesystem.writeFile({path:nome,data:textoBackup(),directory:P.Directory.Cache,encoding:P.Encoding.UTF8});await P.Share.share({title:'Backup Aportô',files:[w.uri]});S.cfg.ultimoBackup=new Date().toISOString();save();render()}catch(e){if(!/cancel/i.test(String(e&&e.message)))toast('Não consegui gerar o arquivo. Use a opção de texto.')}return}try{const blob=new Blob([textoBackup()],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`aporto-backup-${HOJE}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(url);a.remove()},1500);S.cfg.ultimoBackup=new Date().toISOString();save();toast('Backup salvo na pasta Downloads.')}catch(e){toast('Não consegui gerar o arquivo. Use a opção de texto abaixo.')}});
   on('#btnRestArq','click',()=>$('#arqBackup').click());
   on('#arqBackup','change',async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());if(!o.dados&&!o.carteiras)throw 0;
     const quando=o.gerado?dt(o.gerado.slice(0,10)):'data desconhecida';
     if(o.carteiras&&o.meta){if(!confirm(`Restaurar o backup de ${quando} com ${o.meta.carteiras.length} carteira(s)? Os dados atuais serão substituídos.`))return;
-      META.carteiras.forEach(c=>{try{localStorage.removeItem(chaveDe(c.id))}catch(x){}});
+      restaurarInvestidor(o.investidor);META.carteiras.forEach(c=>{try{localStorage.removeItem(chaveDe(c.id))}catch(x){}});
       for(const c of o.meta.carteiras){const d=Object.assign(clone(DEF),o.carteiras[c.id]||{});d.cfg=Object.assign(clone(DEF.cfg),(o.carteiras[c.id]||{}).cfg||{});delete d._ro;try{localStorage.setItem(chaveDe(c.id),JSON.stringify(d))}catch(x){}}
       META={carteiras:o.meta.carteiras,ativa:o.meta.carteiras[0].id};salvarMeta();S=lerCarteira(META.ativa);aplicarTema();toast('Backup restaurado.');render();return}
     if(!o.dados.ops)throw 0;if(!confirm(`Restaurar o backup de ${quando} na carteira "${nomeCarteira(META.ativa)}"? Os dados atuais dela serão substituídos.`))return;
