@@ -76,6 +76,21 @@ h3{font-size:16px;margin:0 0 6px}
 .stalk.cur .m{opacity:1;font-weight:600;color:var(--grain-soft)}
 .stalk.cur .b{outline:2px solid var(--grain-soft);outline-offset:2px}
 .mini{background:none;border:0;padding:2px 4px;font-size:15px;cursor:pointer;line-height:1}
+@media (min-width:960px){
+.app{max-width:1220px;padding-left:104px}
+nav.bottom{top:0;bottom:0;right:auto;width:104px;border-top:0;border-right:1px solid var(--line);padding-top:90px}
+nav.bottom .in{display:flex;flex-direction:column;gap:10px;max-width:none}
+nav.bottom button{padding:12px 0;font-size:12.5px}
+nav.bottom .lancar{margin-top:0}
+header.top{padding:14px 28px}
+.cartbar{max-width:none;padding:14px 28px 0}
+main{padding:20px 28px 48px}
+.kpi3 .v{font-size:22px}
+#listaCart{display:grid;grid-template-columns:1fr 1fr}
+#listaCart>*{border-right:1px solid var(--line)}
+.sheet-bg{align-items:center}
+.sheet{max-width:760px;border-radius:20px;max-height:88vh}
+}
 .updbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#2F6B50;color:#F2F6EF;font-size:14px;max-width:520px;margin:0 auto}
 .pilula{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin:0 0 10px;font:inherit;font-size:13.5px;color:var(--ink);cursor:pointer;text-align:left}
 .heroGrid{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-top:8px}
@@ -266,7 +281,7 @@ let S = (()=>{try{
 const META_KEY='safra-invest-meta';
 let META=(()=>{try{const m=JSON.parse(localStorage.getItem(META_KEY));if(m&&m.carteiras&&m.carteiras.length)return m}catch(e){}return {carteiras:[{id:'principal',nome:'Principal'}],ativa:'principal'}})();
 function chaveDe(id){return id==='principal'?KEY:KEY+':'+id}
-function salvarMeta(){try{localStorage.setItem(META_KEY,JSON.stringify(META))}catch(e){}}
+function salvarMeta(){try{localStorage.setItem(META_KEY,JSON.stringify(META))}catch(e){}try{marcarAlteracao()}catch(e){}}
 function lerCarteira(id){try{const r=localStorage.getItem(chaveDe(id));if(r){const o=JSON.parse(r);return Object.assign(clone(DEF),o,{cfg:Object.assign(clone(DEF.cfg),o.cfg||{})})}}catch(e){}return clone(DEF)}
 function consolidar(){
   const base=lerCarteira('principal');const C=clone(DEF);C.cfg=base.cfg;C.mapa={};C.nomes={};C.tipos={};C.apelidos={};C.cotacoes={};C.privado=base.privado;C.tema=base.tema;
@@ -276,7 +291,7 @@ function consolidar(){
   C._ro=true;return C;
 }
 function nomeCarteira(id){return id==='todas'?'Todas as carteiras':((META.carteiras.find(c=>c.id===id)||{}).nome||'Principal')}
-function save(){POSC.clear();if(S._ro)return;try{localStorage.setItem(chaveDe(META.ativa),JSON.stringify(S))}catch(e){}}
+function save(){POSC.clear();if(S._ro)return;try{localStorage.setItem(chaveDe(META.ativa),JSON.stringify(S))}catch(e){}try{marcarAlteracao()}catch(e){}}
 function trocarCarteira(id){
   if(!S._ro)save();META.ativa=id;salvarMeta();
   S=id==='todas'?consolidar():lerCarteira(id);
@@ -484,7 +499,7 @@ const GOOGLE_WEB_CLIENT=(window.HVVER&&HVVER.google)||'';
 const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file',PASTA_DRIVE='Aportô',PASTAS_ANTIGAS=['Harvest Invest'];
 const CONTA_KEY='harvest-conta';
 let C=(()=>{try{return JSON.parse(localStorage.getItem(CONTA_KEY))||{}}catch(e){return {}}})();
-function salvaConta(){try{localStorage.setItem(CONTA_KEY,JSON.stringify(C))}catch(e){}}
+function salvaConta(){try{localStorage.setItem(CONTA_KEY,JSON.stringify(C))}catch(e){}try{marcarAlteracao()}catch(e){}}
 let _tok=null,_tokExp=0,_glInit=false,_bloqueado=false,_bgDesde=0;
 const pad2=n=>String(n).padStart(2,'0');
 const temGoogle=()=>!!(C.conta&&!C.conta.semConta&&C.conta.email);
@@ -499,7 +514,7 @@ const logoGrande=(t=96)=>`<svg width="${t}" height="${t}" viewBox="0 0 1024 1024
 
 // ---------- Google ----------
 async function glInit(){if(_glInit)return;if(!GOOGLE_WEB_CLIENT)throw new Error('login Google ainda não configurado');await HVN.SocialLogin.initialize({google:{webClientId:GOOGLE_WEB_CLIENT,mode:'online'}});_glInit=true;}
-async function googleLogin(silencioso){await glInit();
+async function googleLogin(silencioso){if(WEB)return googleLoginWeb(silencioso);await glInit();
   const r=await HVN.SocialLogin.login({provider:'google',options:{scopes:[DRIVE_SCOPE],...(silencioso?{filterByAuthorizedAccounts:true,autoSelectEnabled:true}:{forcePrompt:false})}});
   const res=r&&r.result||{};const at=res.accessToken&&res.accessToken.token;if(at){_tok=at;_tokExp=Date.now()+50*60e3;}
   return{email:res.profile&&res.profile.email,nome:res.profile&&res.profile.name,foto:res.profile&&res.profile.imageUrl,token:at};}
@@ -524,27 +539,86 @@ function aplicarBackupTodas(o){
   else if(o.dados&&o.dados.ops){S=Object.assign(clone(DEF),o.dados,{cfg:Object.assign(clone(DEF.cfg),o.dados.cfg||{})});delete S._ro;save();}
   else throw new Error('arquivo inválido');
   POSC.clear();aplicarTema();UI.tab='inicio';render();}
-async function backupDrive(manual){if(!NATIVO||!temGoogle())return;if(!navigator.onLine){if(manual)toast('Sem internet agora — o backup será feito depois');return;}
-  try{if(manual)toast('Enviando backup para o Google Drive…');const pasta=await pastaDrive(),d=new Date();
-    const nome=`Aporto-backup-${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}_${pad2(d.getHours())}h${pad2(d.getMinutes())}.json`;
-    const b='hv'+Date.now(),meta={name:nome,parents:[pasta],mimeType:'application/json'};
-    const body=`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(dadosBackupTodas())}\r\n--${b}--`;
-    await gapi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body});
-    C.drive=Object.assign(C.drive||{},{ultimo:Date.now(),arquivo:nome,erro:null});salvaConta();if(manual)toast('✓ Backup salvo no Drive');limpaAntigos().catch(()=>{});
-    if(UI.tab==='mais')render();}
-  catch(e){C.drive=Object.assign(C.drive||{},{erro:String(e.message||e).slice(0,120)});if(String(e.message).includes('404'))C.drive.pasta=null;salvaConta();
-    if(manual)toast('Não consegui salvar no Drive. Tente de novo.');}}
-async function listaBackups(){const pasta=await pastaDrive(),q=encodeURIComponent(`'${pasta}' in parents and trashed=false`);
-  const l=await (await gapi(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=createdTime desc&fields=files(id,name,createdTime,size)&pageSize=100`)).json();return l.files||[];}
-async function limpaAntigos(){const f=await listaBackups();for(const x of f.slice(40))await gapi(`https://www.googleapis.com/drive/v3/files/${x.id}`,{method:'DELETE'});}
-async function abrirRestaurar(){sheet(`<h3>Restaurar do Google Drive</h3><p class="muted">Buscando seus backups…</p>`);
-  try{const f=await listaBackups();
-    sheet(`<h3>Restaurar do Google Drive</h3>${f.length?`<p class="small muted" style="margin-top:0">Pasta “${PASTA_DRIVE}” no seu Drive. Escolha qual backup restaurar:</p><div class="list">${f.slice(0,40).map(x=>`<button class="item" onclick="restauraDrive('${x.id}','${esc(x.createdTime)}')"><div class="flex1"><b>${new Date(x.createdTime).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}</b><div class="small muted ellip">${esc(x.name)} · ${Math.round((x.size||0)/1024)} KB</div></div><span class="muted">›</span></button>`).join('')}</div>`:'<p class="muted">Nenhum backup encontrado no seu Drive ainda.</p>'}`);}
-  catch(e){sheet(`<h3>Restaurar</h3><div class="alert warn">Não consegui acessar o Drive agora (${esc(String(e.message||e).slice(0,80))}).</div>`);}}
-async function restauraDrive(id,quando){if(!confirm(`Restaurar o backup de ${new Date(quando).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}? Os dados atuais deste celular serão substituídos.`))return;
-  try{const d=await (await gapi(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();aplicarBackupTodas(d);fechaSheet();toast('✓ Backup restaurado');}
+// ---------- Sincronização automática pelo Google Drive (um arquivo só, sempre substituído) ----------
+// App e site usam o mesmo arquivo "aporto-dados.json" na pasta do Drive. Cada alteração é enviada sozinha;
+// ao abrir/voltar ao app (ou ao site), se houver versão mais nova no Drive, ela é puxada em silêncio.
+const ARQ_DADOS='aporto-dados.json';
+let _aplicandoRemoto=false,_syncTimer=null,_syncRodando=false,_syncInicial=false;
+const lsN=k=>+localStorage.getItem(k)||0;
+function coletarDados(){const todas={};META.carteiras.forEach(c=>{todas[c.id]=(c.id===META.ativa&&!S._ro)?S:lerCarteira(c.id)});return {app:'Aportô',versao:2,meta:META,carteiras:todas,investidor:C.investidor||null};}
+function assinaturaDados(){const d=coletarDados();const lim={};for(const k in d.carteiras){const x=d.carteiras[k]||{};lim[k]=Object.assign({},x,{cotacoes:undefined,_ro:undefined,cfg:Object.assign({},x.cfg||{},{ultimaCotacao:undefined,ultimosProventos:undefined})})}
+  const t=JSON.stringify([d.meta,lim,d.investidor]);let h=2166136261;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(36)+'.'+t.length;}
+function marcarAlteracao(){if(_aplicandoRemoto)return;clearTimeout(_syncTimer);_syncTimer=setTimeout(()=>{if(!_syncInicial){marcarAlteracao();return;}
+  if(assinaturaDados()===localStorage.getItem('hv_sync_hash'))return;
+  if(localStorage.getItem('hv_sync_sujo')!=='1'){localStorage.setItem('hv_sync_sujo','1');localStorage.setItem('hv_sync_mudou',Date.now());}
+  sincronizar(false);},3000);}
+async function arquivoDados(){if(C.drive&&C.drive.arquivo_id)return C.drive.arquivo_id;const pasta=await pastaDrive();
+  const q=encodeURIComponent(`'${pasta}' in parents and name='${ARQ_DADOS}' and trashed=false`);
+  const l=await (await gapi(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&spaces=drive`)).json();
+  const id=(l.files&&l.files[0]&&l.files[0].id)||null;if(id){C.drive=Object.assign(C.drive||{},{arquivo_id:id});salvaConta();}return id;}
+async function enviarDados(id,ts){const pasta=await pastaDrive();const b='hv'+Date.now();
+  const meta=id?{appProperties:{atualizado:String(ts)}}:{name:ARQ_DADOS,parents:[pasta],mimeType:'application/json',appProperties:{atualizado:String(ts)}};
+  const body=`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(Object.assign(coletarDados(),{gerado:new Date(ts).toISOString(),atualizado:ts}))}\r\n--${b}--`;
+  const r=await (await gapi(id?`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=multipart&fields=id`:'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:id?'PATCH':'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body})).json();
+  if(r.id){C.drive=Object.assign(C.drive||{},{arquivo_id:r.id});salvaConta();}return r.id;}
+function aplicarRemoto(o){_aplicandoRemoto=true;try{
+  if(o.investidor)C.investidor=o.investidor;
+  if(o.carteiras&&o.meta){const ativa=META.ativa;META.carteiras.forEach(c=>{try{localStorage.removeItem(chaveDe(c.id))}catch(x){}});
+    for(const c of o.meta.carteiras){const d=Object.assign(clone(DEF),o.carteiras[c.id]||{});d.cfg=Object.assign(clone(DEF.cfg),(o.carteiras[c.id]||{}).cfg||{});delete d._ro;try{localStorage.setItem(chaveDe(c.id),JSON.stringify(d))}catch(x){}}
+    META={carteiras:o.meta.carteiras,ativa:o.meta.carteiras.some(c=>c.id===ativa)?ativa:o.meta.carteiras[0].id};salvarMeta();S=lerCarteira(META.ativa);}
+  else if(o.dados&&o.dados.ops){S=Object.assign(clone(DEF),o.dados,{cfg:Object.assign(clone(DEF.cfg),o.dados.cfg||{})});delete S._ro;save();}
+  salvaConta();POSC.clear();aplicarTema();if(!document.getElementById('sheetRoot').innerHTML)render();}
+  finally{_aplicandoRemoto=false;}}
+async function backupAntigoMaisRecente(){const pasta=await pastaDrive(),q=encodeURIComponent(`'${pasta}' in parents and trashed=false and name!='${ARQ_DADOS}'`);
+  const l=await (await gapi(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=createdTime desc&fields=files(id,name)&pageSize=5`)).json();return (l.files||[])[0]||null;}
+async function limparAntigos(){try{const pasta=await pastaDrive(),q=encodeURIComponent(`'${pasta}' in parents and trashed=false and name!='${ARQ_DADOS}'`);
+  const l=await (await gapi(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=200`)).json();
+  for(const f of (l.files||[]))await gapi(`https://www.googleapis.com/drive/v3/files/${f.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true})});
+  C.drive.limpo=true;salvaConta();}catch(e){}}
+async function sincronizar(inicial){if((!NATIVO&&!WEB)||!temGoogle()||C.backupAuto===false||!navigator.onLine){_syncInicial=true;return;}if(_syncRodando)return;_syncRodando=true;
+  try{let id=await arquivoDados();
+    if(!id){ // primeira vez com arquivo único
+      if(!temDados()){const a=await backupAntigoMaisRecente();if(a){const d=await (await gapi(`https://www.googleapis.com/drive/v3/files/${a.id}?alt=media`)).json();aplicarRemoto(d);}if(!temDados())return;}
+      const ts=Date.now();id=await enviarDados(null,ts);localStorage.setItem('hv_sync_remoto',ts);localStorage.setItem('hv_sync_hash',assinaturaDados());localStorage.removeItem('hv_sync_sujo');}
+    else{const m=await (await gapi(`https://www.googleapis.com/drive/v3/files/${id}?fields=id,trashed,appProperties`)).json();
+      if(m.trashed){C.drive.arquivo_id=null;salvaConta();_syncRodando=false;return sincronizar(inicial);}
+      const remoto=+((m.appProperties||{}).atualizado||0),visto=lsN('hv_sync_remoto'),sujo=localStorage.getItem('hv_sync_sujo')==='1',mudou=lsN('hv_sync_mudou');
+      if(remoto>visto&&(!sujo||remoto>mudou)){const d=await (await gapi(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();aplicarRemoto(d);
+        localStorage.setItem('hv_sync_remoto',remoto);localStorage.setItem('hv_sync_hash',assinaturaDados());localStorage.removeItem('hv_sync_sujo');}
+      else if(sujo){const ts=Date.now();await enviarDados(id,ts);localStorage.setItem('hv_sync_remoto',ts);localStorage.setItem('hv_sync_hash',assinaturaDados());localStorage.removeItem('hv_sync_sujo');}}
+    if(!C.drive.limpo)limparAntigos();
+    C.drive=Object.assign(C.drive||{},{ultimo:Date.now(),erro:null});salvaConta();}
+  catch(e){C.drive=Object.assign(C.drive||{},{erro:String(e.message||e).slice(0,120)});if(String(e.message).includes('404')){C.drive.pasta=null;C.drive.arquivo_id=null;}salvaConta();console.log('HV_SYNC_ERRO '+(e&&e.message||e));}
+  finally{_syncRodando=false;_syncInicial=true;}}
+async function backupDrive(manual){if(manual){localStorage.setItem('hv_sync_sujo','1');localStorage.setItem('hv_sync_mudou',Date.now());toast('Sincronizando com o Google Drive…');}
+  await sincronizar(false);if(manual)toast(C.drive&&C.drive.erro?'Não consegui sincronizar agora. Tento de novo depois.':'✓ Dados salvos no Drive');if(UI.tab==='mais')render();}
+function autoBackup(){sincronizar(false);}
+async function abrirRestaurar(){sheet(`<h3>Voltar a uma versão anterior</h3><p class="muted">Buscando versões no seu Drive…</p>`);
+  try{const id=await arquivoDados();if(!id)throw new Error('ainda não há dados no Drive');
+    const r=await (await gapi(`https://www.googleapis.com/drive/v3/files/${id}/revisions?fields=revisions(id,modifiedTime,size)&pageSize=200`)).json();const v=(r.revisions||[]).slice().reverse();
+    sheet(`<h3>Voltar a uma versão anterior</h3><p class="small muted" style="margin-top:0">O Google Drive guarda as versões recentes do arquivo “${ARQ_DADOS}” (cerca de 30 dias). Escolha para qual voltar:</p>
+    <div class="list">${v.slice(0,60).map((x,i)=>`<button class="item" onclick="restauraVersao('${id}','${x.id}','${esc(x.modifiedTime)}')"><div class="flex1"><b>${new Date(x.modifiedTime).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}</b>${i===0?' <span class="small muted">(atual)</span>':''}<div class="small muted">${Math.round((x.size||0)/1024)} KB</div></div><span class="muted">›</span></button>`).join('')}</div>`);}
+  catch(e){sheet(`<h3>Voltar a uma versão anterior</h3><div class="alert warn">Não consegui acessar o Drive agora (${esc(String(e.message||e).slice(0,80))}).</div>`);}}
+async function restauraVersao(id,rid,quando){if(!confirm(`Voltar seus dados para a versão de ${new Date(quando).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}? Ela vira a versão atual no celular e no site.`))return;
+  try{const d=await (await gapi(`https://www.googleapis.com/drive/v3/files/${id}/revisions/${rid}?alt=media`)).json();fechaSheet();aplicarRemoto(d);render();
+    localStorage.setItem('hv_sync_sujo','1');localStorage.setItem('hv_sync_mudou',Date.now());sincronizar(false);toast('✓ Versão restaurada');}
   catch(e){toast('Não consegui restaurar: '+String(e.message||e).slice(0,60));}}
-function autoBackup(){if(!NATIVO||!temGoogle()||C.backupAuto===false)return;if(Date.now()-((C.drive&&C.drive.ultimo)||0)>20*3600e3)backupDrive(false);}
+
+// ---------- Site (computador): login Google pelo navegador ----------
+const WEB=!NATIVO&&location.protocol==='https:'&&!!GOOGLE_WEB_CLIENT;
+function carregaGIS(){return new Promise((ok,err)=>{if(window.google&&google.accounts&&google.accounts.oauth2)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=()=>ok();s.onerror=()=>err(new Error('sem acesso ao Google'));document.head.appendChild(s);});}
+async function tokenWeb(prompt){await carregaGIS();return new Promise((ok,err)=>{const c=google.accounts.oauth2.initTokenClient({client_id:GOOGLE_WEB_CLIENT,scope:'openid email profile '+DRIVE_SCOPE,prompt,login_hint:(C.conta&&C.conta.email)||undefined,
+  callback:r=>{if(r.error)err(new Error(r.error));else ok(r)},error_callback:e=>err(new Error((e&&e.type)||'popup'))});c.requestAccessToken();});}
+async function googleLoginWeb(silencioso){const r=await tokenWeb(silencioso?'':'select_account');_tok=r.access_token;_tokExp=Date.now()+((+r.expires_in||3600)-120)*1000;
+  let p={};try{p=await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+_tok}})).json();}catch(e){}
+  return{email:p.email,nome:p.name,foto:p.picture,token:_tok};}
+function iniciaWeb(){const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.appendChild(l);
+  if(navigator.serviceWorker&&navigator.serviceWorker.register)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window._instalar=e;if(UI.tab==='mais')render();});
+  if(!C.conta){telaLogin();return;}
+  sincronizar(true);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sincronizar(false);});
+  document.addEventListener('click',()=>{if(temGoogle()&&(!_tok||Date.now()>_tokExp)&&C.drive&&C.drive.erro)sincronizar(false);});}
 
 // ---------- tela de entrada (login) ----------
 function telaLogin(){telaCheia('hvLogin',`<div style="max-width:380px">${logoGrande(96)}<h1 style="margin:14px 0 4px;font-size:28px;font-family:'Bricolage Grotesque',Figtree,sans-serif">Aportô</h1>
@@ -557,18 +631,17 @@ function telaLogin(){telaCheia('hvLogin',`<div style="max-width:380px">${logoGra
   <div style="margin-top:18px;font-size:12px;opacity:.6">versão ${esc(VERSAO_APP)}</div></div>`);
   document.getElementById('btnGoogle').onclick=fazerLogin;document.getElementById('btnSemConta').onclick=usarSemConta;}
 function usarSemConta(){if(!confirm('Usar sem conta Google?\n\n• O app funciona normalmente.\n• Não haverá backup automático no Drive — faça backups manuais em Mais › Configurações › Backup.\n• Você pode entrar com o Google depois, em Configurações.'))return;
-  C.conta={semConta:true,desde:Date.now()};salvaConta();fechaTela('hvLogin');render();if(!C.seguranca)configurarBloqueio(true);}
+  C.conta={semConta:true,desde:Date.now()};salvaConta();fechaTela('hvLogin');render();if(NATIVO&&!C.seguranca)configurarBloqueio(true);}
 async function vincularGoogle(){try{const r=await googleLogin(false);if(!r.email)throw new Error('sem e-mail');
     C.conta={email:r.email,nome:r.nome||'',foto:r.foto||'',desde:Date.now()};salvaConta();toast('✓ Conta Google conectada');render();backupDrive(false);}
   catch(e){toast('Não foi possível entrar com o Google agora');}}
 async function fazerLogin(){const st=document.getElementById('loginSt');st.textContent='Abrindo a conta Google…';
   try{const r=await googleLogin(false);if(!r.email)throw new Error('sem e-mail');
     C.conta={email:r.email,nome:r.nome||'',foto:r.foto||'',desde:Date.now()};salvaConta();
-    st.textContent='Procurando backups no seu Drive…';
-    let ult=null;try{const f=await listaBackups();ult=f[0]||null;}catch(e){}
-    fechaTela('hvLogin');render();
-    if(ult&&!temDados()){if(confirm(`Encontrei um backup no seu Google Drive de ${new Date(ult.createdTime).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}. Quer restaurar seus dados?`)){try{const d=await (await gapi(`https://www.googleapis.com/drive/v3/files/${ult.id}?alt=media`)).json();aplicarBackupTodas(d);toast('✓ Dados restaurados do Drive');}catch(e){toast('Não consegui restaurar agora');}}}
-    if(!C.seguranca)configurarBloqueio(true);else autoBackup();}
+    st.textContent='Buscando seus dados no Drive…';
+    await sincronizar(true);fechaTela('hvLogin');render();
+    if(WEB)iniciaWeb();
+    if(NATIVO&&!C.seguranca)configurarBloqueio(true);}
   catch(e){st.innerHTML='Não foi possível entrar. Verifique a internet e tente de novo.<br><small style="opacity:.75">'+esc(String(e&&e.message||e).slice(0,90))+'</small>';}}
 async function sairConta(){if(!confirm('Sair da conta Google? Seus dados continuam no celular; para entrar de novo será preciso fazer login.'))return;
   try{await glInit();await HVN.SocialLogin.logout({provider:'google'});}catch(e){}C.conta=null;_tok=null;salvaConta();telaLogin();}
@@ -662,8 +735,8 @@ function iniciaNativo(){if(!NATIVO)return;
   if(!C.conta)telaLogin();else if(C.seguranca&&C.seguranca.ativo)bloquear();else autoBackup();}
 
 // ---------- seção em Configurações ----------
-function secaoContaHTML(){if(!NATIVO)return'';const d=C.drive||{},sg=C.seguranca||{};
-  const bloqueio=`<div class="panel"><h3>🔒 Bloqueio do app</h3>
+function secaoContaHTML(){if(!NATIVO&&!WEB)return'';const d=C.drive||{},sg=C.seguranca||{};
+  const bloqueio=!NATIVO?(WEB&&window._instalar?`<div class="panel"><h3>💻 Instalar no computador</h3><p class="small muted" style="margin-top:0">Abre em janela própria, com ícone na área de trabalho.</p><button class="btn gold full" onclick="window._instalar.prompt()">Instalar Aportô</button></div>`:''):`<div class="panel"><h3>🔒 Bloqueio do app</h3>
    <label class="row between small" style="margin:6px 0"><span>Pedir PIN ao abrir</span><input type="checkbox" style="width:auto" ${sg.ativo?'checked':''} onchange="if(this.checked)configurarBloqueio(false);else{C.seguranca={ativo:false};salvaConta();toast('Bloqueio desativado')}"></label>
    ${sg.ativo?`<label class="row between small" style="margin:6px 0"><span>Usar digital / desbloqueio do celular</span><input type="checkbox" style="width:auto" ${sg.bio?'checked':''} onchange="ativaBio(this)"></label>
    <label class="row between small" style="margin:6px 0"><span>Bloquear depois de</span><select style="width:150px" onchange="C.seguranca.minutos=Number(this.value);salvaConta()">${[[0.05,'na hora'],[1,'1 minuto'],[5,'5 minutos'],[15,'15 minutos']].map(([v,t])=>`<option value="${v}" ${sg.minutos==v?'selected':''}>${t}</option>`).join('')}</select></label>
@@ -672,10 +745,10 @@ function secaoContaHTML(){if(!NATIVO)return'';const d=C.drive||{},sg=C.seguranca
    <button class="btn gold full" onclick="vincularGoogle()">Entrar com Google</button></div>${bloqueio}`;
   return `<div class="panel"><h3>☁️ Conta Google e backup</h3>
    ${C.conta?`<div class="row" style="margin:8px 0">${C.conta.foto?`<img src="${esc(C.conta.foto)}" alt="" style="width:40px;height:40px;border-radius:50%">`:''}<div><b>${esc(C.conta.nome||'')}</b><div class="small muted">${esc(C.conta.email)}</div></div></div>`:''}
-   <div class="row between small"><span>Último backup no Drive</span><b>${d.ultimo?new Date(d.ultimo).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'ainda não'}</b></div>
+   <div class="row between small"><span>Última sincronização</span><b>${d.ultimo?new Date(d.ultimo).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'ainda não'}</b></div>
    ${d.erro?`<div class="small" style="color:var(--warn)">⚠️ Última tentativa falhou — tentarei de novo.</div>`:''}
-   <label class="row between small" style="margin:8px 0"><span>Backup automático diário<br><span class="muted">Pasta “${PASTA_DRIVE}” no seu Google Drive</span></span><input type="checkbox" style="width:auto" ${C.backupAuto===false?'':'checked'} onchange="C.backupAuto=this.checked;salvaConta()"></label>
-   <div class="row" style="margin-top:8px"><button class="btn sec flex1" onclick="backupDrive(true)">☁️ Fazer backup agora</button><button class="btn sec flex1" onclick="abrirRestaurar()">⤵️ Restaurar</button></div>
+   <label class="row between small" style="margin:8px 0"><span>Sincronização automática<br><span class="muted">App e site, pelo arquivo único na pasta “${PASTA_DRIVE}” do seu Drive</span></span><input type="checkbox" style="width:auto" ${C.backupAuto===false?'':'checked'} onchange="C.backupAuto=this.checked;salvaConta()"></label>
+   <div class="row" style="margin-top:8px"><button class="btn sec flex1" onclick="backupDrive(true)">☁️ Sincronizar agora</button><button class="btn sec flex1" onclick="abrirRestaurar()">⤵️ Versões anteriores</button></div>
    <button class="btn danger full" style="margin-top:8px" onclick="sairConta()">Sair da conta</button></div>${bloqueio}`;}
 
 function provProvEntradas(base){
@@ -1919,6 +1992,7 @@ $('#btnTema').onclick=()=>{S.tema=temaEfetivo()==='dark'?'light':'dark';save();a
 if(META.ativa!=='principal'){S=META.ativa==='todas'?consolidar():lerCarteira(META.ativa)}
 aplicarTema();
 if(!S._ro){try{aplicarConhecidos();incorporarAutomatico()}catch(e){}}
+if(WEB){iniciaWeb();if(C.conta&&S.cfg.brapiToken&&!S._ro){setTimeout(()=>atualizarCotacoes(true),2500);iniciarAutoCotacao();}}
 if(NATIVO){
   iniciaNativo();
   const velho=v=>!v||(Date.now()-new Date(v).getTime())>6*3600e3;
