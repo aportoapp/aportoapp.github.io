@@ -676,7 +676,7 @@ async function ativaBio(el){if(!el.checked){C.seguranca.bio=false;salvaConta();r
   try{await HVN.BiometricAuth.authenticate({reason:'Ativar desbloqueio por digital',cancelTitle:'Cancelar',allowDeviceCredential:true,androidTitle:'Aportô'});C.seguranca.bio=true;salvaConta();toast('Digital ativada ✓');}catch(e){el.checked=false;}}
 
 // ---------- atualização automática (e aviso quando precisa de APK novo) ----------
-const URL_ATUALIZA='https://github.com/jhoonoliveira/harvest-invest/releases/latest/download/atualizacao.json';
+const URL_ATUALIZA='https://github.com/aportoapp/aportoapp.github.io/releases/latest/download/atualizacao.json';
 const NATIVO_APP=(window.HVVER&&Number(HVVER.nativo))||0;
 let _updRodando=false,_updDepois=false;
 // procura sempre a versão mais nova (cada pacote é completo: pula as intermediárias sem problema)
