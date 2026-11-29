@@ -76,21 +76,6 @@ h3{font-size:16px;margin:0 0 6px}
 .stalk.cur .m{opacity:1;font-weight:600;color:var(--grain-soft)}
 .stalk.cur .b{outline:2px solid var(--grain-soft);outline-offset:2px}
 .mini{background:none;border:0;padding:2px 4px;font-size:15px;cursor:pointer;line-height:1}
-@media (min-width:960px){
-.app{max-width:1220px;padding-left:104px}
-nav.bottom{top:0;bottom:0;right:auto;width:104px;border-top:0;border-right:1px solid var(--line);padding-top:90px}
-nav.bottom .in{display:flex;flex-direction:column;gap:10px;max-width:none}
-nav.bottom button{padding:12px 0;font-size:12.5px}
-nav.bottom .lancar{margin-top:0}
-header.top{padding:14px 28px}
-.cartbar{max-width:none;padding:14px 28px 0}
-main{padding:20px 28px 48px}
-.kpi3 .v{font-size:22px}
-#listaCart{display:grid;grid-template-columns:1fr 1fr}
-#listaCart>*{border-right:1px solid var(--line)}
-.sheet-bg{align-items:center}
-.sheet{max-width:760px;border-radius:20px;max-height:88vh}
-}
 .updbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#2F6B50;color:#F2F6EF;font-size:14px;max-width:520px;margin:0 auto}
 .pilula{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin:0 0 10px;font:inherit;font-size:13.5px;color:var(--ink);cursor:pointer;text-align:left}
 .heroGrid{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-top:8px}
@@ -186,6 +171,30 @@ td input{padding:5px 7px;min-width:78px}
 .mi .ic{width:36px;height:36px;border-radius:10px;background:var(--surface2);display:grid;place-items:center;color:var(--field)}
 .hidden{display:none}
 @media (prefers-reduced-motion: no-preference){.sheet{animation:up .22s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}}
+#btnInstalar{display:none}
+@media (min-width:960px){
+.app{max-width:none;margin:0;padding-left:240px;min-height:100vh}
+header.top{position:fixed;top:0;left:0;right:0;height:64px;padding:0 28px;z-index:8}
+header.top .brand{min-width:212px}
+nav.bottom{top:64px;bottom:0;left:0;right:auto;width:240px;border-top:0;border-right:1px solid var(--line);padding:18px 14px}
+nav.bottom .in{display:flex;flex-direction:column;gap:4px;max-width:none;margin:0}
+nav.bottom button{flex-direction:row;justify-content:flex-start;gap:12px;padding:11px 14px;border-radius:10px;font-size:14.5px;font-weight:600;color:var(--ink);opacity:.82}
+nav.bottom button:hover{background:var(--surface2);opacity:1}
+nav.bottom button[aria-current="page"]{background:var(--surface2);opacity:1}
+nav.bottom .lancar{width:28px;height:28px;border-radius:8px;margin:0}
+nav.bottom .lancar svg{width:18px;height:18px}
+nav.bottom .selo{left:auto;right:12px;top:50%;transform:translateY(-50%)}
+.cartbar{max-width:1180px;padding:84px 32px 0;margin:0}
+main{max-width:1180px;padding:16px 32px 56px}
+.updbar{max-width:none;position:fixed;top:64px;left:240px;right:0;z-index:7}
+.kpi3 .v{font-size:24px}
+.hero .big{font-size:46px}
+#listaCart{display:grid;grid-template-columns:1fr 1fr}
+#listaCart>*{border-right:1px solid var(--line)}
+.sheet-bg{align-items:center}
+.sheet{max-width:760px;border-radius:20px;max-height:88vh}
+#btnInstalar{display:inline-flex}
+}
 </style>
 </head>
 <body>
@@ -614,7 +623,8 @@ async function googleLoginWeb(silencioso){const r=await tokenWeb(silencioso?'':'
   return{email:p.email,nome:p.name,foto:p.picture,token:_tok};}
 function iniciaWeb(){const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.appendChild(l);
   if(navigator.serviceWorker&&navigator.serviceWorker.register)navigator.serviceWorker.register('sw.js').catch(()=>{});
-  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window._instalar=e;if(UI.tab==='mais')render();});
+  window.addEventListener('beforeinstallprompt',e=>{window._instalar=e;if(!document.getElementById('btnInstalar')){const b=document.createElement('button');b.id='btnInstalar';b.className='btn gold';b.style.cssText='padding:7px 14px;margin-right:6px;align-items:center;gap:6px';b.innerHTML='⬇ Instalar app';b.title='Instalar o Aportô no computador';b.onclick=async()=>{if(!window._instalar)return;window._instalar.prompt();try{await window._instalar.userChoice}catch(x){}window._instalar=null;b.remove();};const o=document.getElementById('btnOlho');o.parentNode.insertBefore(b,o);}if(UI.tab==='mais')render();});
+  window.addEventListener('appinstalled',()=>{window._instalar=null;const b=document.getElementById('btnInstalar');if(b)b.remove();});
   if(!C.conta){telaLogin();return;}
   sincronizar(true);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sincronizar(false);});
