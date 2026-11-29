@@ -109,8 +109,19 @@ jobs:
           <body style="font-family:system-ui;background:#1E4B2C;color:#F2F6EF;text-align:center;padding:40px 20px">
           <h1>Aportô</h1><p>Versão ${VERSAO}</p>
           <p><a style="display:inline-block;background:#E9C85A;color:#1b1404;padding:14px 22px;border-radius:12px;font-weight:700;text-decoration:none" href="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/HarvestInvest.apk">Baixar o app (APK)</a></p>
+          <p><a style="color:#E9C85A;font-weight:600" href="app/">💻 Usar no computador</a></p>
           <p style="opacity:.8;font-size:14px">Depois de instalado, as novas versões chegam sozinhas.</p></body>
           HTML
+
+      - name: Site (computador)
+        run: |
+          mkdir -p site/app
+          cp -r www/. site/app/
+          rsvg-convert -w 192 -h 192 icon.svg -o site/app/icon-192.png
+          rsvg-convert -w 512 -h 512 icon.svg -o site/app/icon-512.png
+          printf '%s\n' '{"name":"Aportô","short_name":"Aportô","start_url":"./","scope":"./","display":"standalone","background_color":"#1E4B2C","theme_color":"#1E4B2C","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}' > site/app/manifest.webmanifest
+          printf '%s\n' "const C='aporto-${VERSAO}';self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;e.respondWith(fetch(e.request).then(r=>{const c=r.clone();caches.open(C).then(x=>x.put(e.request,c));return r}).catch(()=>caches.match(e.request)))});" > site/app/sw.js
+          ls site/app
 
       - name: Páginas de privacidade e termos
         run: cp privacidade.html termos.html site/
