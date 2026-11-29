@@ -555,7 +555,7 @@ const ARQ_DADOS='aporto-dados.json';
 let _aplicandoRemoto=false,_syncTimer=null,_syncRodando=false,_syncInicial=false;
 const lsN=k=>+localStorage.getItem(k)||0;
 function coletarDados(){const todas={};META.carteiras.forEach(c=>{todas[c.id]=(c.id===META.ativa&&!S._ro)?S:lerCarteira(c.id)});return {app:'Aportô',versao:2,meta:META,carteiras:todas,investidor:C.investidor||null};}
-function assinaturaDados(){const d=coletarDados();const lim={};for(const k in d.carteiras){const x=d.carteiras[k]||{};lim[k]=Object.assign({},x,{cotacoes:undefined,_ro:undefined,cfg:Object.assign({},x.cfg||{},{ultimaCotacao:undefined,ultimosProventos:undefined})})}
+function assinaturaDados(){const d=coletarDados();const lim={};for(const k in d.carteiras){const x=d.carteiras[k]||{};lim[k]=Object.assign({},x,{cotacoes:undefined,idx:undefined,cotExt:undefined,_ro:undefined,cfg:Object.assign({},x.cfg||{},{ultimaCotacao:undefined,ultimosProventos:undefined})})}
   const t=JSON.stringify([d.meta,lim,d.investidor]);let h=2166136261;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(36)+'.'+t.length;}
 function marcarAlteracao(){if(_aplicandoRemoto)return;clearTimeout(_syncTimer);_syncTimer=setTimeout(()=>{if(!_syncInicial){marcarAlteracao();return;}
   if(assinaturaDados()===localStorage.getItem('hv_sync_hash'))return;
@@ -965,8 +965,12 @@ function itemProv(e){
 /* ===================== CARTEIRA ===================== */
 function vCarteira(){
   const C=carteira(); const E=entradas();
-  const f=UI.sub.carteira; const L=C.filter(c=>f==='todos'||c.tipo===f);
-  const total=L.reduce((s,c)=>s+c.valor,0); const custo=L.reduce((s,c)=>s+c.custo,0);
+  const f=UI.sub.carteira;
+  if(f==='rf')return vRendaFixa();
+  if(f==='ext')return vExterior();
+  const L=C.filter(c=>f==='todos'||c.tipo===f);
+  let total=L.reduce((s,c)=>s+c.valor,0); let custo=L.reduce((s,c)=>s+c.custo,0);
+  if(f==='todos'){const o=totaisOutros();total+=o.v;custo+=o.c;}
   const ini12=addM(HOJE.slice(0,7),-11);
   on('[data-ativo]','click',e=>abrirAtivo(e.currentTarget.dataset.ativo));
   const filtrar=()=>{const el=document.getElementById('buscaCart');if(!el)return;UI.buscaCart=el.value;const q=el.value.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();let vis=0;
@@ -974,7 +978,7 @@ function vCarteira(){
     document.getElementById('buscaVazia').classList.toggle('hidden',vis>0)};
   on('#buscaCart','input',filtrar);setTimeout(filtrar,0);
   on('[data-ir-importar]','click',()=>{UI.tab='lancar';UI.sub.lancar='importar';render()});
-  if(!C.length) return vazio('Sua carteira está vazia','Importe suas notas de corretagem ou lance uma compra manual para começar.');
+  if(!C.length&&!rfLista().length&&!extLista().length) return vazio('Sua carteira está vazia','Importe suas notas de corretagem ou lance uma compra manual para começar.');
   const semCot=C.filter(c=>!cotAtual(cotacaoDe(c.t))).length;
   on('#btnCotCart','click',atualizarCotacoes);
   on('[data-ir-conf]','click',()=>{UI.tab='mais';UI.sub.mais='conferencia';render();window.scrollTo(0,0)});
@@ -990,7 +994,7 @@ function vCarteira(){
   </div>
   ${pendencias()?`<div class="alert warn" style="margin:12px 0 0"><b>Conferência com a B3:</b> ${pendencias()} pendência${pendencias()>1?'s':''} para revisar. Você pode resolver aos poucos, elas ficam guardadas. <button class="btn ghost" data-ir-conf style="padding:2px 6px">Resolver</button></div>`:''}
   ${semCot?`<div class="alert warn">${semCot} de ${C.length} ativos estão sem cotação atual e usam o último preço que você pagou, por isso patrimônio e resultado não são reais. <button class="btn ghost" id="btnCotCart" style="padding:2px 6px">Buscar cotações</button></div>`:(S.cfg.ultimaCotacao?`<p class="small muted" style="margin:8px 2px 0">Cotações da brapi atualizadas em ${dt(S.cfg.ultimaCotacao.slice(0,10))} às ${S.cfg.ultimaCotacao.slice(11,16)} (UTC).</p>`:'')}
-  <div style="margin:14px 0 8px">${seg('carteira',[['todos','Todos'],['acao','Ações'],['fii','FIIs']])}</div>
+  <div style="margin:14px 0 8px">${seg('carteira',SEG_CART)}</div>
   <div class="busca"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="buscaCart" type="search" placeholder="Buscar ativo (ex.: MXRF, Itaúsa)" autocomplete="off" value="${esc(UI.buscaCart||'')}" aria-label="Buscar ativo na carteira"></div>
   <p class="small muted hidden" id="buscaVazia" style="margin:8px 2px">Nenhum ativo encontrado.</p>
   <div class="list" id="listaCart">${L.map(c=>{
@@ -1139,6 +1143,132 @@ function concluirQuestionario(){const pc=_qz.r.slice(0,Q_CVM.length).reduce((a,b
   const cap=perfilCapacidade(pc),tol=perfilTolerancia(pg),fin=PERFIS[Math.min(PERFIS.indexOf(cap),PERFIS.indexOf(tol))];
   investidor().perfil={data:new Date().toISOString(),capacidade:cap,tolerancia:tol,final:fin,pontosCVM:pc,pontosGL:pg,respostas:_qz.r.slice()};salvaConta();_qz=null;
   toast('Seu perfil: '+fin);abrirInvestidor();}
+// ===================== RENDA FIXA E EXTERIOR =====================
+// Renda fixa: CDB/LCA/LCI/RDB/LC/Debênture (aplicação única com resgate) e Tesouro Direto (movimentos com quantidade).
+// Valor de hoje estimado pela curva: CDI diário (BC, série 12), IPCA mensal (BC, série 433) ou taxa prefixada.
+// Exterior: compras/vendas em US$, cotação do Yahoo e dólar PTAX (BC, série 1).
+const RF_TIPOS=['CDB','LCA','LCI','RDB','LC','Debênture','CRI','CRA','TD','Outro'];
+const RF_ISENTO=t=>['LCA','LCI','CRI','CRA'].includes(t);
+function rfLista(){S.rf=S.rf||[];return S.rf}
+function extLista(){S.ext=S.ext||[];return S.ext}
+function idxs(){S.idx=S.idx||{cdi:{},ipca:{},usd:{},at:null};return S.idx}
+const dIso=d=>d instanceof Date?d.toISOString().slice(0,10):d;
+function diasUteis(a,b){if(!a||!b||b<=a)return 0;let n=0;const d=new Date(a+'T12:00:00Z'),f=new Date(b+'T12:00:00Z');while(d<f){const w=d.getUTCDay();if(w&&w!==6)n++;d.setUTCDate(d.getUTCDate()+1)}return n}
+function fatorCDI(pct,a,b){const I=idxs().cdi,ks=Object.keys(I).sort();let f=1,ult=null,ultK=null;for(const k of ks){if(k<a)continue;if(k>=b)break;f*=1+pct/100*I[k]/100;ult=I[k];ultK=k}
+  // extrapola os dias ainda sem CDI publicado com a última taxa conhecida
+  const ref=ult!=null?ult:(ks.length?I[ks[ks.length-1]]:null);const ini=ultK?dIso(new Date(new Date(ultK+'T12:00:00Z').getTime()+864e5)):a;
+  if(ref!=null){const du=diasUteis(ini>a?ini:a,b);if(ultK||!ks.length||ks[ks.length-1]<a)f*=Math.pow(1+pct/100*ref/100,du)}return f}
+function fatorIPCA(a,b){const I=idxs().ipca,ks=Object.keys(I).sort();if(!ks.length)return 1;let f=1;const last=I[ks[ks.length-1]];let d=new Date(a.slice(0,7)+'-01T12:00:00Z');const fim=b.slice(0,7);
+  while(dIso(d).slice(0,7)<=fim){const m=dIso(d).slice(0,7);const tx=(I[m]!=null?I[m]:last)/100;const ini=m===a.slice(0,7)?+a.slice(8,10):1;const dim=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();const fimD=m===fim?+b.slice(8,10):dim+1;const frac=Math.max(0,(fimD-ini))/dim;f*=Math.pow(1+tx,frac);d.setUTCMonth(d.getUTCMonth()+1)}return f}
+function rfValorEm(x,ate){if(x.tipo==='TD')return null;if(!x.valor||!x.data)return null;const b=x.venc&&ate>x.venc?x.venc:ate;
+  if(x.taxa==null||!x.idx)return null;
+  if(x.idx==='cdi')return x.valor*fatorCDI(x.taxa,x.data,b);
+  if(x.idx==='pre')return x.valor*Math.pow(1+x.taxa/100,diasUteis(x.data,b)/252);
+  if(x.idx==='ipca')return x.valor*fatorIPCA(x.data,b)*Math.pow(1+x.taxa/100,diasUteis(x.data,b)/252);
+  return null}
+function aliqIR(dias){return dias<=180?.225:dias<=360?.20:dias<=720?.175:.15}
+function rfEncerrado(x){if(x.tipo==='TD')return tdPos(x).q<=1e-6&&!x.compraPendente;return !!(x.resgates&&x.resgates.length)||(x.venc&&x.venc<HOJE&&!x.ld)}
+function rfResgatado(x){return (x.resgates||[]).reduce((s,r)=>s+(+r.v||0),0)}
+function tdPos(x){let q=x.compraPendente||0,c=0,vend=0,tx=0;for(const m of (x.movs||[]).slice().sort((a,b)=>a.d<b.d?-1:1)){if(m.tipo==='C'){q+=m.q;c+=m.v}else if(m.tipo==='V'){const pm=q>0?c/q:0;c-=pm*m.q;q-=m.q;vend+=m.v}else if(m.tipo==='TX')tx+=m.v}return {q:Math.max(0,+q.toFixed(6)),custo:c,vendido:vend,taxas:tx}}
+function rfCalc(x){
+  if(x.tipo==='TD'){const p=tdPos(x);const comp=(x.movs||[]).filter(m=>m.tipo==='C').reduce((s,m)=>s+m.v,0);const ult=(x.movs||[]).filter(m=>m.p).slice(-1)[0];
+    const atual=p.q>0?(x.puAtual||(ult&&ult.p)||0)*p.q:0;return {ativo:p.q>1e-6,aplicado:comp,valor:atual,resgatado:p.vendido,pendente:!!x.compraPendente||comp===0}}
+  const enc=rfEncerrado(x);const resg=rfResgatado(x);
+  const valorVenc=x.venc?rfValorEm(x,x.venc):null;
+  const valor=enc?0:rfValorEm(x,HOJE);
+  const final=enc?(resg||valorVenc):null;
+  const dias=x.data?Math.round((new Date((enc?(x.resgates&&x.resgates[0]&&x.resgates[0].d)||x.venc:HOJE)+'T12:00:00Z')-new Date(x.data+'T12:00:00Z'))/864e5):0;
+  const bruto=enc?(final||0):(valor||0);const rend=x.valor&&bruto?bruto-x.valor:0;const ir=RF_ISENTO(x.tipo)||rend<=0?0:rend*aliqIR(dias);
+  return {ativo:!enc,aplicado:x.valor||0,valor:valor||0,final,rend,ir,dias,pendente:!x.valor||x.taxa==null||!x.idx||(enc&&!resg&&valorVenc==null)}}
+function rfTotais(){let ap=0,v=0,rend=0,ir=0,n=0;for(const x of rfLista()){const c=rfCalc(x);if(!c.ativo)continue;n++;ap+=x.tipo==='TD'?tdPos(x).custo:c.aplicado;v+=c.valor||(x.tipo==='TD'?tdPos(x).custo:c.aplicado);if(x.tipo!=='TD'){rend+=c.rend;ir+=c.ir}}return {ap,v,rend,ir,n}}
+function rfTaxaTxt(x){if(x.tipo==='TD')return x.titulo||'Tesouro';if(x.taxa==null||!x.idx)return 'taxa a completar';return x.idx==='cdi'?`${nf2.format(x.taxa).replace(',00','')}% do CDI`:x.idx==='ipca'?`IPCA + ${nf2.format(x.taxa)}%`:`${nf2.format(x.taxa)}% a.a. pré`}
+// ---------- índices do Banco Central (grátis) ----------
+async function atualizarIndices(forcar){const I=idxs();if(!forcar&&I.at&&Date.now()-new Date(I.at).getTime()<12*3600e3)return;
+  const hoje=dt(HOJE);const ini=k=>{const ks=Object.keys(I[k]).sort();return ks.length?dt(ks[Math.max(0,ks.length-5)]):'01/01/2019'};
+  const sgs=async(cod,de)=>{const r=await fetch(`https://api.bcb.gov.br/dados/serie/bcdata.sgs.${cod}/dados?formato=json&dataInicial=${de}&dataFinal=${hoje}`);if(!r.ok)throw new Error('BC '+r.status);return r.json()};
+  try{for(const [k,cod,mensal] of [['cdi',12,false],['usd',1,false],['ipca',433,true]]){const L=await sgs(cod,mensal?(Object.keys(I.ipca).length?'01/'+ini('ipca').slice(3):'01/01/2019'):ini(k));for(const o of L){const [d,m,a]=o.data.split('/');const key=mensal?`${a}-${m}`:`${a}-${m}-${d}`;I[k][key]=parseFloat(String(o.valor).replace(',','.'))}}
+    I.at=new Date().toISOString();save();}catch(e){console.log('HV_IDX_ERRO '+e.message)}}
+function dolarHoje(){const U=idxs().usd,ks=Object.keys(U).sort();return ks.length?U[ks[ks.length-1]]:null}
+function dolarEm(d){const U=idxs().usd,ks=Object.keys(U).sort();let v=null;for(const k of ks){if(k>d)break;v=U[k]}return v||dolarHoje()}
+// ---------- exterior ----------
+async function cotacaoUS(t){const r=await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(t)}?range=1d&interval=1d`);if(!r.ok)throw new Error(r.status);const j=await r.json();const m=j.chart&&j.chart.result&&j.chart.result[0]&&j.chart.result[0].meta;if(!m||m.regularMarketPrice==null)throw new Error('sem preço');return {p:m.regularMarketPrice,pc:m.chartPreviousClose??m.previousClose??null,d:new Date((m.regularMarketTime||Date.now()/1000)*1000).toISOString().slice(0,10)}}
+async function atualizarExterior(manual){const ts=[...new Set(extLista().map(o=>o.t))];S.cotExt=S.cotExt||{};let ok=0;for(const t of ts){try{S.cotExt[t]=await cotacaoUS(t);ok++}catch(e){}}if(ok)save();if(manual)toast(ok?`Cotações do exterior atualizadas (${ok})`:'Não consegui buscar as cotações do exterior agora');if(UI.tab==='carteira')render()}
+function extPosicoes(){const P={};for(const o of extLista().slice().sort((a,b)=>a.d<b.d?-1:1)){const p=P[o.t]=P[o.t]||{t:o.t,q:0,custo:0,custoBRL:0,res:0};if(o.tipo==='C'){p.q+=o.q;p.custo+=o.q*o.p+(o.c||0);p.custoBRL+=(o.q*o.p+(o.c||0))*(dolarEm(o.d)||0)}else{const pm=p.q?p.custo/p.q:0,pmB=p.q?p.custoBRL/p.q:0;p.res+=o.q*(o.p-pm)-(o.c||0);p.custo-=pm*o.q;p.custoBRL-=pmB*o.q;p.q-=o.q}}
+  const usd=dolarHoje();return Object.values(P).filter(p=>p.q>1e-9).map(p=>{const c=(S.cotExt||{})[p.t];const cot=c?c.p:(p.custo/p.q);const v=p.q*cot;return Object.assign(p,{pm:p.custo/p.q,cot,temCot:!!c,valor:v,valorBRL:usd?v*usd:0,pc:c&&c.pc})}).sort((a,b)=>b.valor-a.valor)}
+function extTotais(){const P=extPosicoes();const v=P.reduce((s,p)=>s+p.valor,0),c=P.reduce((s,p)=>s+p.custo,0),vb=P.reduce((s,p)=>s+p.valorBRL,0),cb=P.reduce((s,p)=>s+p.custoBRL,0);return {v,c,vb,cb,n:P.length}}
+function totaisOutros(){const r=rfTotais(),e=extTotais();return {v:r.v+e.vb,c:r.ap+e.cb}}
+// ---------- telas ----------
+const SEG_CART=[['todos','Todos'],['acao','Ações'],['fii','FIIs'],['rf','Renda fixa'],['ext','Exterior']];
+function kpis3(c,v,lbl){const r=v-c,cor=r>=0?'var(--ok)':'var(--bad)';return `<div class="kpi3"><div class="kpi"><div class="l">${lbl&&lbl[0]||'Aplicado'}</div><div class="v num">${brl(c)}</div></div><div class="kpi"><div class="l">${lbl&&lbl[1]||'Valor hoje'}</div><div class="v num">${brl(v)}</div></div><div class="kpi"><div class="l">Resultado</div><div class="v num" style="color:${cor}">${r>=0?'+':'−'}${brl(Math.abs(r))}</div><div class="l small" style="color:${cor}">${c?(r>=0?'+':'−')+pct(Math.abs(r/c*100)):'—'}</div></div></div>`}
+function vRendaFixa(){const L=rfLista();const T=rfTotais();
+  on('#rfNova','click',()=>editarRF(null));on('#rfPacote','click',()=>document.getElementById('rfArq').click());on('#rfArq','change',e=>importarPacote(e.target.files[0]));on('[data-rf]','click',e=>abrirRF(e.currentTarget.dataset.rf));
+  const sem=!Object.keys(idxs().cdi).length;
+  const ativos=L.filter(x=>rfCalc(x).ativo).sort((a,b)=>(a.venc||'9')<(b.venc||'9')?-1:1);const enc=L.filter(x=>!rfCalc(x).ativo).sort((a,b)=>((b.resgates&&b.resgates[0]&&b.resgates[0].d)||b.venc||'')<((a.resgates&&a.resgates[0]&&a.resgates[0].d)||a.venc||'')?-1:1);
+  const pend=L.filter(x=>rfCalc(x).pendente).length;
+  const card=x=>{const c=rfCalc(x);const nome=x.tipo==='TD'?(x.titulo||'Tesouro Direto'):`${x.tipo} ${x.emissor||''}`;return `<button class="item" data-rf="${x.id}"><div class="flex1"><div class="tk">${esc(nome)}</div><div class="small muted">${esc(rfTaxaTxt(x))}${x.ld?' · liquidez diária':x.venc?' · vence '+dt(x.venc):''}${x.corretora?' · '+esc(x.corretora):''}</div>${c.pendente?'<div class="small" style="color:var(--warn)">⚠ dados a completar</div>':''}</div>
+    <div class="right">${c.ativo?`<div class="num"><b>${brl(c.valor||(x.tipo==='TD'?tdPos(x).custo:c.aplicado))}</b></div><div class="small muted num">aplicado ${brl(x.tipo==='TD'?tdPos(x).custo:c.aplicado)}</div>`:`<div class="num">${c.final?brl(c.final):'—'}</div><div class="small muted">${x.tipo==='TD'?'vendido':'resgatado'}${(x.resgates&&x.resgates[0])?' '+dt(x.resgates[0].d):x.venc?' '+dt(x.venc):''}</div>`}</div></button>`};
+  return `<div class="panel">${kpis3(T.ap,T.v)}${T.ir?`<div class="row between small" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><span class="muted">IR estimado se resgatar hoje</span><b class="num">${brl(T.ir)}</b></div>`:''}</div>
+  ${sem?`<div class="alert warn small">Buscando CDI e IPCA no Banco Central para calcular os valores… <button class="btn ghost" onclick="atualizarIndices(true).then(render)">Tentar agora</button></div>`:''}
+  <div style="margin:14px 0 8px">${seg('carteira',SEG_CART)}</div>
+  <div class="row" style="margin:8px 0"><button class="btn gold flex1" id="rfNova">+ Nova aplicação</button><button class="btn sec" id="rfPacote">Importar arquivo</button><input type="file" id="rfArq" accept=".json,application/json" hidden></div>
+  ${pend?`<p class="small" style="color:var(--warn);margin:4px 2px">${pend} aplicação(ões) com dados a completar (taxa, valor ou resgate). Toque para completar.</p>`:''}
+  <h3>Ativas (${ativos.length})</h3><div class="list">${ativos.map(card).join('')||'<div class="item muted">Nenhuma aplicação ativa.</div>'}</div>
+  <details style="margin-top:14px"><summary class="tk" style="cursor:pointer">Encerradas (${enc.length})</summary><div class="list" style="margin-top:8px">${enc.map(card).join('')}</div></details>`}
+function abrirRF(id){const x=rfLista().find(r=>r.id===id);if(!x)return;const c=rfCalc(x);
+  if(x.tipo==='TD'){const p=tdPos(x);sheet(`<h3>${esc(x.titulo||'Tesouro Direto')}</h3><div class="small muted">${esc(x.corretora||'')}${x.venc?' · vence '+dt(x.venc):''}</div>
+    ${x.compraPendente?`<div class="alert warn small">Compra anterior a nov/2019 sem registro (${qtd(x.compraPendente)} título). Informe a data e o preço para o histórico ficar completo.</div>`:''}
+    <div class="grid2" style="margin:10px 0"><div class="panel kpi"><div class="l">Quantidade</div><div class="v num">${qtd(p.q)}</div></div><div class="panel kpi"><div class="l">Vendido</div><div class="v num">${brl(p.vendido)}</div></div></div>
+    <div class="tbl-wrap small"><table><thead><tr><th>Data</th><th>Mov.</th><th class="n">Qtd</th><th class="n">Preço</th><th class="n">Valor</th></tr></thead><tbody>${(x.movs||[]).slice().sort((a,b)=>a.d<b.d?1:-1).map(m=>`<tr><td>${dt(m.d)}</td><td>${m.tipo==='C'?'Compra':m.tipo==='V'?'Venda':'Taxa de custódia'}</td><td class="n">${m.q?qtd(m.q):'—'}</td><td class="n">${m.p?brl(m.p):'—'}</td><td class="n">${brl(m.v)}</td></tr>`).join('')}</tbody></table></div>
+    <button class="btn danger full" style="margin-top:10px" onclick="excluirRF('${x.id}')">Excluir</button>`);return;}
+  const res=(x.resgates||[])[0];
+  sheet(`<h3>${esc(x.tipo)} ${esc(x.emissor||'')}</h3><div class="small muted">${esc(rfTaxaTxt(x))}${x.corretora?' · '+esc(x.corretora):''}${x.codigo?' · '+esc(x.codigo):''}</div>
+  ${c.pendente?`<div class="alert warn small">Faltam dados para calcular esta aplicação. Toque em Editar e complete ${!x.valor?'o valor aplicado':''}${x.taxa==null?' a taxa':''}${!c.ativo&&!res?' o valor resgatado':''}.</div>`:''}
+  <div class="grid2" style="margin:10px 0"><div class="panel kpi"><div class="l">Aplicado em ${x.data?dt(x.data):'—'}</div><div class="v num">${x.valor?brl(x.valor):'—'}</div></div>
+  <div class="panel kpi"><div class="l">${c.ativo?'Valor estimado hoje':res?'Resgatado em '+dt(res.d):'No vencimento (estimado)'}</div><div class="v num">${c.ativo?(c.valor?brl(c.valor):'—'):c.final?brl(c.final):'—'}</div></div></div>
+  <div class="grid2"><div class="panel kpi"><div class="l">Rendimento bruto</div><div class="v num">${c.rend?brl(c.rend):'—'}</div></div><div class="panel kpi"><div class="l">IR ${RF_ISENTO(x.tipo)?'(isento)':'('+pct(aliqIR(c.dias)*100)+')'}</div><div class="v num">${c.ir?brl(c.ir):'—'}</div></div></div>
+  <div class="small muted" style="margin:8px 2px">${x.ld?'Liquidez diária':x.venc?'Vencimento: '+dt(x.venc):''}${x.obs?' · '+esc(x.obs):''} · Valores estimados pela taxa contratada (CDI/IPCA do Banco Central); podem diferir um pouco do extrato do banco.</div>
+  <div class="row" style="margin-top:10px">${c.ativo?`<button class="btn gold flex1" onclick="resgatarRF('${x.id}')">Registrar resgate</button>`:''}<button class="btn sec flex1" onclick="editarRF('${x.id}')">Editar</button><button class="btn danger" onclick="excluirRF('${x.id}')">Excluir</button></div>`);}
+function editarRF(id){const x=id?rfLista().find(r=>r.id===id):{tipo:'CDB',idx:'cdi',data:HOJE};const res=(x.resgates||[])[0]||{};
+  sheet(`<h3>${id?'Editar':'Nova'} aplicação</h3>
+  <div class="grid2"><div><label class="f" for="rfTipo">Tipo</label><select id="rfTipo">${RF_TIPOS.filter(t=>t!=='TD').map(t=>`<option ${x.tipo===t?'selected':''}>${t}</option>`).join('')}</select></div><div><label class="f" for="rfEmi">Emissor</label><input id="rfEmi" value="${esc(x.emissor||'')}" placeholder="Ex.: Banco BV"></div></div>
+  <div class="grid2"><div><label class="f" for="rfIdx">Rentabilidade</label><select id="rfIdx"><option value="cdi" ${x.idx==='cdi'?'selected':''}>% do CDI</option><option value="ipca" ${x.idx==='ipca'?'selected':''}>IPCA + taxa</option><option value="pre" ${x.idx==='pre'?'selected':''}>Prefixado (% a.a.)</option></select></div><div><label class="f" for="rfTaxa">Taxa</label><input id="rfTaxa" inputmode="decimal" value="${x.taxa!=null?String(x.taxa).replace('.',','):''}" placeholder="Ex.: 110"></div></div>
+  <div class="grid2"><div><label class="f" for="rfData">Data da aplicação</label><input id="rfData" type="date" value="${x.data||''}"></div><div><label class="f" for="rfValor">Valor aplicado (R$)</label><input id="rfValor" inputmode="decimal" value="${x.valor?nf2.format(x.valor):''}"></div></div>
+  <div class="grid2"><div><label class="f" for="rfVenc">Vencimento</label><input id="rfVenc" type="date" value="${x.venc||''}"></div><div><label class="f" for="rfCorr">Corretora/banco</label><input id="rfCorr" value="${esc(x.corretora||'')}"></div></div>
+  <label class="row small" style="margin:8px 0"><input type="checkbox" id="rfLd" style="width:auto" ${x.ld?'checked':''}> Liquidez diária</label>
+  ${id?`<div class="grid2"><div><label class="f" for="rfResD">Resgate em (se já resgatou)</label><input id="rfResD" type="date" value="${res.d||''}"></div><div><label class="f" for="rfResV">Valor resgatado (R$)</label><input id="rfResV" inputmode="decimal" value="${res.v?nf2.format(res.v):''}"></div></div>`:''}
+  <div class="row" style="margin-top:14px"><button class="btn sec" onclick="${id?`abrirRF('${id}')`:'fechaSheet()'}">Cancelar</button><button class="btn gold flex1" id="rfOk">Salvar</button></div>`);
+  document.getElementById('rfOk').onclick=()=>{const g=k=>document.getElementById(k);const n={tipo:g('rfTipo').value,emissor:g('rfEmi').value.trim(),idx:g('rfIdx').value,taxa:g('rfTaxa').value?parseBR(g('rfTaxa').value):null,data:g('rfData').value,valor:parseBR(g('rfValor').value)||null,venc:g('rfVenc').value||null,corretora:g('rfCorr').value.trim(),ld:g('rfLd').checked};
+    if(!n.emissor||!n.data||!n.valor){toast('Preencha emissor, data e valor');return}
+    if(id){Object.assign(x,n);const rd=g('rfResD').value,rv=parseBR(g('rfResV').value);x.resgates=rd&&rv?[{d:rd,v:rv}]:[]}else rfLista().push(Object.assign({id:nid('rf'),origem:'Manual',resgates:[]},n));
+    save();render();if(id)abrirRF(id);else fechaSheet();toast('Aplicação salva');}}
+function resgatarRF(id){const x=rfLista().find(r=>r.id===id);if(!x)return;const est=rfValorEm(x,HOJE);
+  sheet(`<h3>Registrar resgate</h3><p class="small muted" style="margin-top:0">${esc(x.tipo)} ${esc(x.emissor||'')} · ${esc(rfTaxaTxt(x))}</p>
+  <div class="grid2"><div><label class="f" for="rgD">Data</label><input id="rgD" type="date" value="${HOJE}"></div><div><label class="f" for="rgV">Valor bruto resgatado (R$)</label><input id="rgV" inputmode="decimal" value="${est?nf2.format(est):''}"></div></div>
+  <div class="row" style="margin-top:14px"><button class="btn sec" onclick="abrirRF('${id}')">Cancelar</button><button class="btn gold flex1" id="rgOk">Salvar</button></div>`);
+  document.getElementById('rgOk').onclick=()=>{const d=document.getElementById('rgD').value,v=parseBR(document.getElementById('rgV').value);if(!d||!v){toast('Informe data e valor');return}x.resgates=[{d,v}];save();render();abrirRF(id);toast('Resgate registrado')}}
+function excluirRF(id){const x=rfLista().find(r=>r.id===id);if(!x)return;if(!confirm('Excluir esta aplicação?'))return;S.rf=rfLista().filter(r=>r.id!==id);save();fechaSheet();render();toast('Aplicação excluída')}
+function vExterior(){const P=extPosicoes();const T=extTotais();const usd=dolarHoje();
+  on('#extNova','click',()=>editarExt(null));on('#extCot','click',()=>atualizarExterior(true));on('[data-ext]','click',e=>abrirExt(e.currentTarget.dataset.ext));
+  return `<div class="panel">${kpis3(T.cb,T.vb,['Aplicado (R$)','Valor hoje (R$)'])}<div class="row between small" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><span class="muted">Em dólar</span><b class="num">US$ ${nf2.format(T.c)} → US$ ${nf2.format(T.v)}</b></div>${usd?`<div class="small muted" style="margin-top:4px">Dólar PTAX: R$ ${nf2.format(usd)}</div>`:''}</div>
+  <div style="margin:14px 0 8px">${seg('carteira',SEG_CART)}</div>
+  <div class="row" style="margin:8px 0"><button class="btn gold flex1" id="extNova">+ Lançar compra/venda</button><button class="btn sec" id="extCot">↻ Cotações</button></div>
+  <div class="list">${P.map(p=>{const r=p.valor-p.custo,cor=r>=0?'var(--ok)':'var(--bad)';return `<button class="item" data-ext="${p.t}"><div class="flex1"><div class="tk">${p.t}</div><div class="small"><b class="num">${qtd(+p.q.toFixed(4))}</b> cotas · PM US$ ${nf2.format(p.pm)}</div><div class="small muted">${p.temCot?'Cotação US$ '+nf2.format(p.cot):'sem cotação atual'}</div></div>
+    <div class="right"><div class="num"><b>US$ ${nf2.format(p.valor)}</b></div><div class="small muted num">${p.valorBRL?brl(p.valorBRL):''}</div><div class="small num" style="color:${cor}">${r>=0?'+':'−'}${pct(Math.abs(p.custo?r/p.custo*100:0))}</div></div></button>`}).join('')||'<div class="item muted">Nenhum investimento no exterior lançado.</div>'}</div>`}
+function abrirExt(t){const L=extLista().filter(o=>o.t===t).sort((a,b)=>a.d<b.d?1:-1);sheet(`<h3>${esc(t)}</h3><div class="tbl-wrap small"><table><thead><tr><th>Data</th><th>Mov.</th><th class="n">Qtd</th><th class="n">Preço US$</th><th class="n">Valor US$</th><th></th></tr></thead><tbody>${L.map(o=>`<tr><td>${dt(o.d)}</td><td>${o.tipo==='C'?'Compra':'Venda'}</td><td class="n">${qtd(+o.q.toFixed(6))}</td><td class="n">${nf2.format(o.p)}</td><td class="n">${nf2.format(o.q*o.p)}</td><td><button class="mini" onclick="editarExt('${o.id}')">✏️</button><button class="mini" onclick="excluirExt('${o.id}','${esc(t)}')">🗑️</button></td></tr>`).join('')}</tbody></table></div>`)}
+function editarExt(id){const o=id?extLista().find(x=>x.id===id):{tipo:'C',d:HOJE};sheet(`<h3>${id?'Editar':'Lançar'} operação no exterior</h3>
+  <div class="grid2"><div><label class="f" for="exT">Ativo (ticker)</label><input id="exT" value="${esc(o.t||'')}" placeholder="Ex.: VOO" style="text-transform:uppercase"></div><div><label class="f" for="exTipo">Operação</label><select id="exTipo"><option value="C" ${o.tipo==='C'?'selected':''}>Compra</option><option value="V" ${o.tipo==='V'?'selected':''}>Venda</option></select></div></div>
+  <div class="grid2"><div><label class="f" for="exD">Data</label><input id="exD" type="date" value="${o.d||''}"></div><div><label class="f" for="exQ">Quantidade</label><input id="exQ" inputmode="decimal" value="${o.q?String(o.q).replace('.',','):''}"></div></div>
+  <div class="grid2"><div><label class="f" for="exP">Preço (US$)</label><input id="exP" inputmode="decimal" value="${o.p?String(o.p).replace('.',','):''}"></div><div><label class="f" for="exC">Taxas (US$)</label><input id="exC" inputmode="decimal" value="${o.c?String(o.c).replace('.',','):''}"></div></div>
+  <div class="row" style="margin-top:14px"><button class="btn sec" onclick="fechaSheet()">Cancelar</button><button class="btn gold flex1" id="exOk">Salvar</button></div>`);
+  document.getElementById('exOk').onclick=()=>{const g=k=>document.getElementById(k).value;const n={t:g('exT').trim().toUpperCase(),tipo:g('exTipo'),d:g('exD'),q:parseBR(g('exQ')),p:parseBR(g('exP')),c:parseBR(g('exC'))||0};if(!n.t||!n.d||!n.q||!n.p){toast('Preencha ativo, data, quantidade e preço');return}
+    if(id)Object.assign(o,n);else extLista().push(Object.assign({id:nid('ex'),orig:'manual'},n));save();fechaSheet();render();toast('Operação salva');atualizarExterior(false)}}
+function excluirExt(id,t){if(!confirm('Excluir esta operação?'))return;S.ext=extLista().filter(o=>o.id!==id);save();render();abrirExt(t)}
+// ---------- importar arquivo (pacote .json do Aportô: renda fixa e exterior) ----------
+async function importarPacote(f){if(!f)return;try{const o=JSON.parse(await f.text());if(!o||(!o.rf&&!o.ext))throw new Error('formato');let n=0,m=0;
+  for(const x of (o.rf||[])){if(rfLista().some(r=>r.id===x.id))continue;rfLista().push(x);n++}
+  for(const x of (o.ext||[])){if(extLista().some(r=>r.id===x.id))continue;extLista().push(x);m++}
+  save();render();toast(`Importado: ${n} aplicação(ões) de renda fixa e ${m} operação(ões) no exterior`);atualizarIndices(true).then(()=>render());atualizarExterior(false)}
+  catch(e){toast('Arquivo não reconhecido')}}
 function contaMovs(t){return S.ops.filter(o=>o.t===t).length+eventosAplicados().filter(e=>e.t===t||e.para===t).length}
 function historicoAtivo(t){
   const ORIG={b3:'B3',nota:'Nota',manual:'Manual',saldo:'Saldo anterior'};
@@ -2002,6 +2132,7 @@ $('#btnTema').onclick=()=>{S.tema=temaEfetivo()==='dark'?'light':'dark';save();a
 if(META.ativa!=='principal'){S=META.ativa==='todas'?consolidar():lerCarteira(META.ativa)}
 aplicarTema();
 if(!S._ro){try{aplicarConhecidos();incorporarAutomatico()}catch(e){}}
+setTimeout(()=>{atualizarIndices(false).then(()=>{if(UI.tab==='carteira')render()});if(extLista().length&&(NATIVO||WEB))atualizarExterior(false)},3000);
 if(WEB){iniciaWeb();if(C.conta&&S.cfg.brapiToken&&!S._ro){setTimeout(()=>atualizarCotacoes(true),2500);iniciarAutoCotacao();}}
 if(NATIVO){
   iniciaNativo();
