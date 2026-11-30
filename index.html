@@ -1172,14 +1172,14 @@ function rfResgatado(x){return (x.resgates||[]).reduce((s,r)=>s+(+r.v||0),0)}
 function tdPos(x){let q=x.compraPendente||0,c=0,vend=0,tx=0;for(const m of (x.movs||[]).slice().sort((a,b)=>a.d<b.d?-1:1)){if(m.tipo==='C'){q+=m.q;c+=m.v}else if(m.tipo==='V'){const pm=q>0?c/q:0;c-=pm*m.q;q-=m.q;vend+=m.v}else if(m.tipo==='TX')tx+=m.v}return {q:Math.max(0,+q.toFixed(6)),custo:c,vendido:vend,taxas:tx}}
 function rfCalc(x){
   if(x.tipo==='TD'){const p=tdPos(x);const comp=(x.movs||[]).filter(m=>m.tipo==='C').reduce((s,m)=>s+m.v,0);const ult=(x.movs||[]).filter(m=>m.p).slice(-1)[0];
-    const atual=p.q>0?(x.puAtual||(ult&&ult.p)||0)*p.q:0;return {ativo:p.q>1e-6,aplicado:comp,valor:atual,resgatado:p.vendido,pendente:!!x.compraPendente||comp===0}}
+    const atual=p.q>0?(x.puAtual||(ult&&ult.p)||0)*p.q:0;return {ativo:p.q>1e-6,aplicado:comp,valor:atual,resgatado:p.vendido,final:p.q>1e-6?null:p.vendido,pendente:!!x.compraPendente||comp===0}}
   const enc=rfEncerrado(x);const resg=rfResgatado(x);
   const valorVenc=x.venc?rfValorEm(x,x.venc):null;
   const valor=enc?0:rfValorEm(x,HOJE);
   const final=enc?(resg||valorVenc):null;
   const dias=x.data?Math.round((new Date((enc?(x.resgates&&x.resgates[0]&&x.resgates[0].d)||x.venc:HOJE)+'T12:00:00Z')-new Date(x.data+'T12:00:00Z'))/864e5):0;
   const bruto=enc?(final||0):(valor||0);const rend=x.valor&&bruto?bruto-x.valor:0;const ir=RF_ISENTO(x.tipo)||rend<=0?0:rend*aliqIR(dias);
-  return {ativo:!enc,aplicado:x.valor||0,valor:valor||0,final,rend,ir,dias,pendente:!x.valor||x.taxa==null||!x.idx||(enc&&!resg&&valorVenc==null)}}
+  return {ativo:!enc,aplicado:x.valor||0,valor:valor||0,final,rend,ir,dias,pendente:!x.valor||(enc?(!resg&&valorVenc==null):(x.taxa==null||!x.idx))}}
 function rfTotais(){let ap=0,v=0,rend=0,ir=0,n=0;for(const x of rfLista()){const c=rfCalc(x);if(!c.ativo)continue;n++;ap+=x.tipo==='TD'?tdPos(x).custo:c.aplicado;v+=c.valor||(x.tipo==='TD'?tdPos(x).custo:c.aplicado);if(x.tipo!=='TD'){rend+=c.rend;ir+=c.ir}}return {ap,v,rend,ir,n}}
 function rfTaxaTxt(x){if(x.tipo==='TD')return x.titulo||'Tesouro';if(x.taxa==null||!x.idx)return 'taxa a completar';return x.idx==='cdi'?`${nf2.format(x.taxa).replace(',00','')}% do CDI`:x.idx==='ipca'?`IPCA + ${nf2.format(x.taxa)}%`:`${nf2.format(x.taxa)}% a.a. pré`}
 // ---------- índices do Banco Central (grátis) ----------
@@ -1205,8 +1205,12 @@ function vRendaFixa(){const L=rfLista();const T=rfTotais();
   const sem=!Object.keys(idxs().cdi).length;
   const ativos=L.filter(x=>rfCalc(x).ativo).sort((a,b)=>(a.venc||'9')<(b.venc||'9')?-1:1);const enc=L.filter(x=>!rfCalc(x).ativo).sort((a,b)=>((b.resgates&&b.resgates[0]&&b.resgates[0].d)||b.venc||'')<((a.resgates&&a.resgates[0]&&a.resgates[0].d)||a.venc||'')?-1:1);
   const pend=L.filter(x=>rfCalc(x).pendente).length;
-  const card=x=>{const c=rfCalc(x);const nome=x.tipo==='TD'?(x.titulo||'Tesouro Direto'):`${x.tipo} ${x.emissor||''}`;return `<button class="item" data-rf="${x.id}"><div class="flex1"><div class="tk">${esc(nome)}</div><div class="small muted">${esc(rfTaxaTxt(x))}${x.ld?' · liquidez diária':x.venc?' · vence '+dt(x.venc):''}${x.corretora?' · '+esc(x.corretora):''}</div>${c.pendente?'<div class="small" style="color:var(--warn)">⚠ dados a completar</div>':''}</div>
-    <div class="right">${c.ativo?`<div class="num"><b>${brl(c.valor||(x.tipo==='TD'?tdPos(x).custo:c.aplicado))}</b></div><div class="small muted num">aplicado ${brl(x.tipo==='TD'?tdPos(x).custo:c.aplicado)}</div>`:`<div class="num">${c.final?brl(c.final):'—'}</div><div class="small muted">${x.tipo==='TD'?'vendido':'resgatado'}${(x.resgates&&x.resgates[0])?' '+dt(x.resgates[0].d):x.venc?' '+dt(x.venc):''}</div>`}</div></button>`};
+  const card=x=>{const c=rfCalc(x);const nome=x.tipo==='TD'?(x.titulo||'Tesouro Direto'):`${x.tipo} ${x.emissor||''}`;const td=x.tipo==='TD';const ap=td?(x.movs||[]).filter(m=>m.tipo==='C').reduce((s,m)=>s+m.v,0):c.aplicado;
+    const r0=(x.resgates||[])[0];const fim=td?((x.movs||[]).filter(m=>m.tipo==='V').slice(-1)[0]||{}).d:(r0&&r0.d)||x.venc;
+    const linha2=c.ativo?`${esc(rfTaxaTxt(x))}${x.ld?' · liquidez diária':x.venc?' · vence '+dt(x.venc):''}`:`${td?'':esc(rfTaxaTxt(x))+' · '}${x.data?'de '+dt(x.data):td&&x.compraPendente?'compra antes de nov/2019':''}${fim?' até '+dt(fim):''}`;
+    const res=!c.ativo&&ap&&c.final?c.final-ap:null;
+    return `<button class="item" data-rf="${x.id}" style="align-items:flex-start"><div class="flex1"><div class="tk">${esc(nome)}</div><div class="small muted" style="white-space:normal">${linha2}</div>${x.corretora?`<div class="small muted">${esc(x.corretora)}</div>`:''}${c.pendente?'<div class="small" style="color:var(--warn)">⚠ dados a completar</div>':''}</div>
+    <div class="right" style="flex-shrink:0">${c.ativo?`<div class="num"><b>${brl(c.valor||(td?tdPos(x).custo:c.aplicado))}</b></div><div class="small muted num">aplicado ${brl(td?tdPos(x).custo:c.aplicado)}</div>`:`<div class="small muted num">aplicado ${ap?brl(ap):'—'}</div><div class="num">${c.final?brl(c.final):'—'}</div>${res!=null?`<div class="small num" style="color:${res>=0?'var(--ok)':'var(--bad)'}">${res>=0?'+':'−'}${brl(Math.abs(res))}</div>`:''}`}</div></button>`};
   return `<div class="panel">${kpis3(T.ap,T.v)}${T.ir?`<div class="row between small" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><span class="muted">IR estimado se resgatar hoje</span><b class="num">${brl(T.ir)}</b></div>`:''}</div>
   ${sem?`<div class="alert warn small">Buscando CDI e IPCA no Banco Central para calcular os valores… <button class="btn ghost" onclick="atualizarIndices(true).then(render)">Tentar agora</button></div>`:''}
   <div style="margin:14px 0 8px">${seg('carteira',SEG_CART)}</div>
@@ -1218,7 +1222,7 @@ function abrirRF(id){const x=rfLista().find(r=>r.id===id);if(!x)return;const c=r
   if(x.tipo==='TD'){const p=tdPos(x);sheet(`<h3>${esc(x.titulo||'Tesouro Direto')}</h3><div class="small muted">${esc(x.corretora||'')}${x.venc?' · vence '+dt(x.venc):''}</div>
     ${x.compraPendente?`<div class="alert warn small">Compra anterior a nov/2019 sem registro (${qtd(x.compraPendente)} título). Informe a data e o preço para o histórico ficar completo.</div>`:''}
     <div class="grid2" style="margin:10px 0"><div class="panel kpi"><div class="l">Quantidade</div><div class="v num">${qtd(p.q)}</div></div><div class="panel kpi"><div class="l">Vendido</div><div class="v num">${brl(p.vendido)}</div></div></div>
-    <div class="tbl-wrap small"><table><thead><tr><th>Data</th><th>Mov.</th><th class="n">Qtd</th><th class="n">Preço</th><th class="n">Valor</th></tr></thead><tbody>${(x.movs||[]).slice().sort((a,b)=>a.d<b.d?1:-1).map(m=>`<tr><td>${dt(m.d)}</td><td>${m.tipo==='C'?'Compra':m.tipo==='V'?'Venda':'Taxa de custódia'}</td><td class="n">${m.q?qtd(m.q):'—'}</td><td class="n">${m.p?brl(m.p):'—'}</td><td class="n">${brl(m.v)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="list">${(x.movs||[]).slice().sort((a,b)=>a.d<b.d?1:-1).map(m=>`<div class="item"><div class="flex1"><b>${m.tipo==='C'?'Compra':m.tipo==='V'?'Venda':'Taxa de custódia'}</b><div class="small muted">${dt(m.d)}${m.q?' · '+qtd(m.q)+' título(s) a '+brl(m.p):''}</div></div><div class="num" style="color:${m.tipo==='V'?'var(--ok)':'inherit'}">${m.tipo==='C'||m.tipo==='TX'?'−':'+'}${brl(m.v)}</div></div>`).join('')}</div>
     <button class="btn danger full" style="margin-top:10px" onclick="excluirRF('${x.id}')">Excluir</button>`);return;}
   const res=(x.resgates||[])[0];
   sheet(`<h3>${esc(x.tipo)} ${esc(x.emissor||'')}</h3><div class="small muted">${esc(rfTaxaTxt(x))}${x.corretora?' · '+esc(x.corretora):''}${x.codigo?' · '+esc(x.codigo):''}</div>
@@ -1265,9 +1269,9 @@ function editarExt(id){const o=id?extLista().find(x=>x.id===id):{tipo:'C',d:HOJE
 function excluirExt(id,t){if(!confirm('Excluir esta operação?'))return;S.ext=extLista().filter(o=>o.id!==id);save();render();abrirExt(t)}
 // ---------- importar arquivo (pacote .json do Aportô: renda fixa e exterior) ----------
 async function importarPacote(f){if(!f)return;try{const o=JSON.parse(await f.text());if(!o||(!o.rf&&!o.ext))throw new Error('formato');let n=0,m=0;
-  for(const x of (o.rf||[])){if(rfLista().some(r=>r.id===x.id))continue;rfLista().push(x);n++}
+  let u=0;for(const x of (o.rf||[])){const ex=rfLista().find(r=>r.id===x.id);if(ex){if(o.modo==='atualizar'){Object.assign(ex,x);u++}continue}rfLista().push(x);n++}
   for(const x of (o.ext||[])){if(extLista().some(r=>r.id===x.id))continue;extLista().push(x);m++}
-  save();render();toast(`Importado: ${n} aplicação(ões) de renda fixa e ${m} operação(ões) no exterior`);atualizarIndices(true).then(()=>render());atualizarExterior(false)}
+  save();render();toast(u?`Atualizado: ${u} aplicação(ões) completada(s)${n?' e '+n+' nova(s)':''}`:`Importado: ${n} aplicação(ões) de renda fixa e ${m} operação(ões) no exterior`);atualizarIndices(true).then(()=>render());atualizarExterior(false)}
   catch(e){toast('Arquivo não reconhecido')}}
 function contaMovs(t){return S.ops.filter(o=>o.t===t).length+eventosAplicados().filter(e=>e.t===t||e.para===t).length}
 function historicoAtivo(t){
