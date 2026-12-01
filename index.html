@@ -1153,7 +1153,9 @@ function rfLista(){S.rf=S.rf||[];return S.rf}
 function extLista(){S.ext=S.ext||[];return S.ext}
 function idxs(){S.idx=S.idx||{cdi:{},ipca:{},usd:{},at:null};return S.idx}
 const dIso=d=>d instanceof Date?d.toISOString().slice(0,10):d;
-function diasUteis(a,b){if(!a||!b||b<=a)return 0;let n=0;const d=new Date(a+'T12:00:00Z'),f=new Date(b+'T12:00:00Z');while(d<f){const w=d.getUTCDay();if(w&&w!==6)n++;d.setUTCDate(d.getUTCDate()+1)}return n}
+const _FER={};function feriadosNac(y){if(_FER[y])return _FER[y];const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;
+  const P=Date.UTC(y,mo-1,da),iso=t=>new Date(t).toISOString().slice(0,10),D=864e5;const s=new Set(['01-01','04-21','05-01','09-07','10-12','11-02','11-15','12-25'].map(x=>y+'-'+x));if(y>=2024)s.add(y+'-11-20');[P-48*D,P-47*D,P-2*D,P+60*D].forEach(t=>s.add(iso(t)));return _FER[y]=s}
+function diasUteis(a,b){if(!a||!b||b<=a)return 0;let n=0;const d=new Date(a+'T12:00:00Z'),f=new Date(b+'T12:00:00Z');while(d<f){const w=d.getUTCDay();if(w&&w!==6&&!feriadosNac(d.getUTCFullYear()).has(d.toISOString().slice(0,10)))n++;d.setUTCDate(d.getUTCDate()+1)}return n}
 function fatorCDI(pct,a,b){const I=idxs().cdi,ks=Object.keys(I).sort();let f=1,ult=null,ultK=null;for(const k of ks){if(k<a)continue;if(k>=b)break;f*=1+pct/100*I[k]/100;ult=I[k];ultK=k}
   // extrapola os dias ainda sem CDI publicado com a última taxa conhecida
   const ref=ult!=null?ult:(ks.length?I[ks[ks.length-1]]:null);const ini=ultK?dIso(new Date(new Date(ultK+'T12:00:00Z').getTime()+864e5)):a;
@@ -1169,10 +1171,10 @@ function rfValorEm(x,ate){if(x.tipo==='TD')return null;if(!x.valor||!x.data)retu
 function aliqIR(dias){return dias<=180?.225:dias<=360?.20:dias<=720?.175:.15}
 function rfEncerrado(x){if(x.tipo==='TD')return tdPos(x).q<=1e-6&&!x.compraPendente;return !!(x.resgates&&x.resgates.length)||(x.venc&&x.venc<HOJE&&!x.ld)}
 function rfResgatado(x){return (x.resgates||[]).reduce((s,r)=>s+(+r.v||0),0)}
-function tdPos(x){let q=x.compraPendente||0,c=0,vend=0,tx=0;for(const m of (x.movs||[]).slice().sort((a,b)=>a.d<b.d?-1:1)){if(m.tipo==='C'){q+=m.q;c+=m.v}else if(m.tipo==='V'){const pm=q>0?c/q:0;c-=pm*m.q;q-=m.q;vend+=m.v}else if(m.tipo==='TX')tx+=m.v}return {q:Math.max(0,+q.toFixed(6)),custo:c,vendido:vend,taxas:tx}}
+function tdPos(x){const temC=(x.movs||[]).some(m=>m.tipo==='C');let q=temC?0:(x.compraPendente||0),c=0,vend=0,tx=0;for(const m of (x.movs||[]).slice().sort((a,b)=>a.d<b.d?-1:1)){if(m.tipo==='C'){q+=m.q;c+=m.v}else if(m.tipo==='V'){const pm=q>0?c/q:0;c-=pm*m.q;q-=m.q;vend+=m.v}else if(m.tipo==='TX')tx+=m.v}return {q:Math.max(0,+q.toFixed(6)),custo:c,vendido:vend,taxas:tx}}
 function rfCalc(x){
   if(x.tipo==='TD'){const p=tdPos(x);const comp=(x.movs||[]).filter(m=>m.tipo==='C').reduce((s,m)=>s+m.v,0);const ult=(x.movs||[]).filter(m=>m.p).slice(-1)[0];
-    const atual=p.q>0?(x.puAtual||(ult&&ult.p)||0)*p.q:0;return {ativo:p.q>1e-6,aplicado:comp,valor:atual,resgatado:p.vendido,final:p.q>1e-6?null:p.vendido,pendente:!!x.compraPendente||comp===0}}
+    const atual=p.q>0?(x.puAtual||(ult&&ult.p)||0)*p.q:0;return {ativo:p.q>1e-6,aplicado:comp,valor:atual,resgatado:p.vendido,final:p.q>1e-6?null:p.vendido,pendente:comp===0}}
   const enc=rfEncerrado(x);const resg=rfResgatado(x);
   const valorVenc=x.venc?rfValorEm(x,x.venc):null;
   const valor=enc?0:rfValorEm(x,HOJE);
@@ -1220,7 +1222,7 @@ function vRendaFixa(){const L=rfLista();const T=rfTotais();
   <details style="margin-top:14px"><summary class="tk" style="cursor:pointer">Encerradas (${enc.length})</summary><div class="list" style="margin-top:8px">${enc.map(card).join('')}</div></details>`}
 function abrirRF(id){const x=rfLista().find(r=>r.id===id);if(!x)return;const c=rfCalc(x);
   if(x.tipo==='TD'){const p=tdPos(x);sheet(`<h3>${esc(x.titulo||'Tesouro Direto')}</h3><div class="small muted">${esc(x.corretora||'')}${x.venc?' · vence '+dt(x.venc):''}</div>
-    ${x.compraPendente?`<div class="alert warn small">Compra anterior a nov/2019 sem registro (${qtd(x.compraPendente)} título). Informe a data e o preço para o histórico ficar completo.</div>`:''}
+    ${x.compraPendente&&!(x.movs||[]).some(m=>m.tipo==='C')?`<div class="alert warn small">Compra anterior a nov/2019 sem registro (${qtd(x.compraPendente)} título). Informe a data e o preço para o histórico ficar completo.</div>`:''}
     <div class="grid2" style="margin:10px 0"><div class="panel kpi"><div class="l">Quantidade</div><div class="v num">${qtd(p.q)}</div></div><div class="panel kpi"><div class="l">Vendido</div><div class="v num">${brl(p.vendido)}</div></div></div>
     <div class="list">${(x.movs||[]).slice().sort((a,b)=>a.d<b.d?1:-1).map(m=>`<div class="item"><div class="flex1"><b>${m.tipo==='C'?'Compra':m.tipo==='V'?'Venda':'Taxa de custódia'}</b><div class="small muted">${dt(m.d)}${m.q?' · '+qtd(m.q)+' título(s) a '+brl(m.p):''}</div></div><div class="num" style="color:${m.tipo==='V'?'var(--ok)':'inherit'}">${m.tipo==='C'||m.tipo==='TX'?'−':'+'}${brl(m.v)}</div></div>`).join('')}</div>
     <button class="btn danger full" style="margin-top:10px" onclick="excluirRF('${x.id}')">Excluir</button>`);return;}
