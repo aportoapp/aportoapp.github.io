@@ -1178,7 +1178,7 @@ function rfCalc(x){
   const valor=enc?0:rfValorEm(x,HOJE);
   const final=enc?(resg||valorVenc):null;
   const dias=x.data?Math.round((new Date((enc?(x.resgates&&x.resgates[0]&&x.resgates[0].d)||x.venc:HOJE)+'T12:00:00Z')-new Date(x.data+'T12:00:00Z'))/864e5):0;
-  const bruto=enc?(final||0):(valor||0);const rend=x.valor&&bruto?bruto-x.valor:0;const ir=RF_ISENTO(x.tipo)||rend<=0?0:rend*aliqIR(dias);
+  const bruto=enc?(final||0):(valor||0);const rend=x.valor&&bruto?bruto-x.valor:0;const liq=(x.resgates||[]).some(r=>r.liq);const ir=RF_ISENTO(x.tipo)||rend<=0||liq?0:rend*aliqIR(dias);
   return {ativo:!enc,aplicado:x.valor||0,valor:valor||0,final,rend,ir,dias,pendente:!x.valor||(enc?(!resg&&valorVenc==null):(x.taxa==null||!x.idx))}}
 function rfTotais(){let ap=0,v=0,rend=0,ir=0,n=0;for(const x of rfLista()){const c=rfCalc(x);if(!c.ativo)continue;n++;ap+=x.tipo==='TD'?tdPos(x).custo:c.aplicado;v+=c.valor||(x.tipo==='TD'?tdPos(x).custo:c.aplicado);if(x.tipo!=='TD'){rend+=c.rend;ir+=c.ir}}return {ap,v,rend,ir,n}}
 function rfTaxaTxt(x){if(x.tipo==='TD')return x.titulo||'Tesouro';if(x.taxa==null||!x.idx)return 'taxa a completar';return x.idx==='cdi'?`${nf2.format(x.taxa).replace(',00','')}% do CDI`:x.idx==='ipca'?`IPCA + ${nf2.format(x.taxa)}%`:`${nf2.format(x.taxa)}% a.a. pré`}
@@ -1229,7 +1229,7 @@ function abrirRF(id){const x=rfLista().find(r=>r.id===id);if(!x)return;const c=r
   ${c.pendente?`<div class="alert warn small">Faltam dados para calcular esta aplicação. Toque em Editar e complete ${!x.valor?'o valor aplicado':''}${x.taxa==null?' a taxa':''}${!c.ativo&&!res?' o valor resgatado':''}.</div>`:''}
   <div class="grid2" style="margin:10px 0"><div class="panel kpi"><div class="l">Aplicado em ${x.data?dt(x.data):'—'}</div><div class="v num">${x.valor?brl(x.valor):'—'}</div></div>
   <div class="panel kpi"><div class="l">${c.ativo?'Valor estimado hoje':res?'Resgatado em '+dt(res.d):'No vencimento (estimado)'}</div><div class="v num">${c.ativo?(c.valor?brl(c.valor):'—'):c.final?brl(c.final):'—'}</div></div></div>
-  <div class="grid2"><div class="panel kpi"><div class="l">Rendimento bruto</div><div class="v num">${c.rend?brl(c.rend):'—'}</div></div><div class="panel kpi"><div class="l">IR ${RF_ISENTO(x.tipo)?'(isento)':'('+pct(aliqIR(c.dias)*100)+')'}</div><div class="v num">${c.ir?brl(c.ir):'—'}</div></div></div>
+  <div class="grid2"><div class="panel kpi"><div class="l">Rendimento bruto</div><div class="v num">${c.rend?brl(c.rend):'—'}</div></div><div class="panel kpi"><div class="l">IR ${RF_ISENTO(x.tipo)?'(isento)':(x.resgates||[]).some(r=>r.liq)?'(já descontado)':'('+pct(aliqIR(c.dias)*100)+')'}</div><div class="v num">${c.ir?brl(c.ir):'—'}</div></div></div>
   <div class="small muted" style="margin:8px 2px">${x.ld?'Liquidez diária':x.venc?'Vencimento: '+dt(x.venc):''}${x.obs?' · '+esc(x.obs):''} · Valores estimados pela taxa contratada (CDI/IPCA do Banco Central); podem diferir um pouco do extrato do banco.</div>
   <div class="row" style="margin-top:10px">${c.ativo?`<button class="btn gold flex1" onclick="resgatarRF('${x.id}')">Registrar resgate</button>`:''}<button class="btn sec flex1" onclick="editarRF('${x.id}')">Editar</button><button class="btn danger" onclick="excluirRF('${x.id}')">Excluir</button></div>`);}
 function editarRF(id){const x=id?rfLista().find(r=>r.id===id):{tipo:'CDB',idx:'cdi',data:HOJE};const res=(x.resgates||[])[0]||{};
