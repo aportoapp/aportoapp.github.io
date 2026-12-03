@@ -404,8 +404,12 @@ async function cotacaoYahoo(t){
   if(!m||m.regularMarketPrice==null)throw new Error('sem preço');
   return {p:m.regularMarketPrice,d:new Date((m.regularMarketTime||Date.now()/1000)*1000).toISOString().slice(0,10),h:new Date().toISOString(),fonte:'yahoo',pc:m.chartPreviousClose??m.previousClose??null};
 }
-async function cotacaoBrapi(t,tk){
+// brapi grátis: 1.000 chamadas/mês, 1 ativo por chamada. O app conta o uso e para ao chegar perto do limite ou se a brapi recusar (403/429).
+function brapiUso(){const m=HOJE.slice(0,7);let u=S.cfg.brapiUso;if(!u||u.m!==m)u=S.cfg.brapiUso={m,n:0,bloq:false};return u}
+function brapiPode(){const u=brapiUso();return !u.bloq&&u.n<(S.cfg.brapiLimite||900)}
+async function cotacaoBrapi(t,tk){if(!brapiPode())throw new Error('limite');const u=brapiUso();u.n++;
   const r=await fetch(`https://brapi.dev/api/quote/${encodeURIComponent(t)}?token=${encodeURIComponent(tk)}`);
+  if(r.status===403||r.status===429)u.bloq=true;
   if(!r.ok)throw new Error(r.status);const j=await r.json();const q=j.results&&j.results[0];
   if(!q||q.regularMarketPrice==null)throw new Error('sem preço');
   return {p:q.regularMarketPrice,d:String(q.regularMarketTime||new Date().toISOString()).slice(0,10),h:new Date().toISOString(),fonte:'brapi',pc:q.regularMarketPreviousClose??(q.regularMarketChange!=null?q.regularMarketPrice-q.regularMarketChange:null)};
@@ -416,8 +420,9 @@ async function atualizarCotacoes(silencioso,auto){
   S.cotacoes=S.cotacoes||{};let ok=0;const falha=[];const fila=[...L];
   if(!silencioso)toast(`Buscando ${L.length} cotações…`);
   const trab=async()=>{while(fila.length){const t=fila.shift();try{
-    let c=null;if(tk){try{c=await cotacaoBrapi(t,tk)}catch(e){}}
-    if(!c)c=await cotacaoYahoo(t);
+    let c=null;
+    if(NATIVO){try{c=await cotacaoYahoo(t)}catch(e){}if(!c&&tk&&brapiPode())c=await cotacaoBrapi(t,tk);if(!c)throw new Error('sem cotação')}
+    else{if(tk&&brapiPode()){try{c=await cotacaoBrapi(t,tk)}catch(e){}}if(!c)c=await cotacaoYahoo(t)}
     S.cotacoes[t]=c;ok++;
   }catch(e){falha.push(t)}}};
   await Promise.all([trab(),trab(),trab()]);
@@ -436,7 +441,7 @@ function chipDia(t){const v=variacaoDia(t);if(!v)return '';return ` <span style=
 function pilulaHoje(){const v=variacaoCarteira();if(!v)return '';on('#pilHoje','click',()=>{UI.tab='carteira';render();window.scrollTo(0,0)});const cor=v.val>=0?'var(--ok)':'var(--bad)';return `<button id="pilHoje" class="pilula"><span class="muted">Carteira ${rotuloDia(v.d)}</span><span><b class="num" style="color:${cor}">${v.val>=0?'▲':'▼'} ${sinal(v.val)}${brl(Math.abs(v.val))} (${sinal(v.val)}${nf2.format(Math.abs(v.pct))}%)</b> <span class="muted" aria-hidden="true">›</span></span></button>`}
 function pregaoAberto(){const d=new Date();const w=d.getDay();const m=d.getHours()*60+d.getMinutes();return w>=1&&w<=5&&m>=600&&m<=1115}
 let _autoCot=null;
-function iniciarAutoCotacao(){if(_autoCot)return;const lim=()=>(S.cfg.brapiToken?15:5)*60e3;const idade=()=>Date.now()-new Date(S.cfg.ultimaCotacao||0).getTime();
+function iniciarAutoCotacao(){if(_autoCot)return;const lim=()=>(NATIVO?5:60)*60e3;const idade=()=>Date.now()-new Date(S.cfg.ultimaCotacao||0).getTime();
   _autoCot=setInterval(()=>{if(document.visibilityState==='visible'&&pregaoAberto()&&!S._ro&&idade()>=lim())atualizarCotacoes(true,true)},60e3);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&pregaoAberto()&&!S._ro&&idade()>=lim())atualizarCotacoes(true,true)})}
 
@@ -596,7 +601,7 @@ const ARQ_DADOS='aporto-dados.json';
 let _aplicandoRemoto=false,_syncTimer=null,_syncRodando=false,_syncInicial=false;
 const lsN=k=>+localStorage.getItem(k)||0;
 function coletarDados(){const todas={};META.carteiras.forEach(c=>{todas[c.id]=(c.id===META.ativa&&!S._ro)?S:lerCarteira(c.id)});return {app:'Aportô',versao:2,meta:META,carteiras:todas,investidor:C.investidor||null};}
-function assinaturaDados(){const d=coletarDados();const lim={};for(const k in d.carteiras){const x=d.carteiras[k]||{};lim[k]=Object.assign({},x,{cotacoes:undefined,idx:undefined,cotExt:undefined,_ro:undefined,cfg:Object.assign({},x.cfg||{},{ultimaCotacao:undefined,ultimosProventos:undefined})})}
+function assinaturaDados(){const d=coletarDados();const lim={};for(const k in d.carteiras){const x=d.carteiras[k]||{};lim[k]=Object.assign({},x,{cotacoes:undefined,idx:undefined,cotExt:undefined,_ro:undefined,cfg:Object.assign({},x.cfg||{},{ultimaCotacao:undefined,ultimosProventos:undefined,brapiUso:undefined})})}
   const t=JSON.stringify([d.meta,lim,d.investidor]);let h=2166136261;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(36)+'.'+t.length;}
 function marcarAlteracao(){if(_aplicandoRemoto)return;clearTimeout(_syncTimer);_syncTimer=setTimeout(()=>{if(!_syncInicial){marcarAlteracao();return;}
   if(assinaturaDados()===localStorage.getItem('hv_sync_hash'))return;
