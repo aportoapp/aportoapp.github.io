@@ -1295,8 +1295,8 @@ function resgatarRF(id){const x=rfLista().find(r=>r.id===id);if(!x)return;const 
   document.getElementById('rgOk').onclick=()=>{const d=document.getElementById('rgD').value,v=parseBR(document.getElementById('rgV').value);if(!d||!v){toast('Informe data e valor');return}x.resgates=[{d,v}];save();render();abrirRF(id);toast('Resgate registrado')}}
 function excluirRF(id){const x=rfLista().find(r=>r.id===id);if(!x)return;if(!confirm('Excluir esta aplicação?'))return;S.rf=rfLista().filter(r=>r.id!==id);save();fechaSheet();render();toast('Aplicação excluída')}
 function vExterior(semTopo){const P=extPosicoes();const T=extTotais();const usd=dolarHoje();
-  on('#extNova','click',()=>editarExt(null));on('#extCot','click',()=>atualizarExterior(true));on('[data-ext]','click',e=>abrirExt(e.currentTarget.dataset.ext));
-  if(semTopo)return `<div class="row" style="margin:14px 0 8px"><button class="btn gold flex1" id="extNova">+ Lançar compra/venda</button><button class="btn sec" id="extCot">↻ Cotações</button></div>${usd?`<p class="small muted" style="margin:0 2px">Em dólar: US$ ${nf2.format(T.c)} → US$ ${nf2.format(T.v)} · dólar PTAX R$ ${nf2.format(usd)}</p>`:''}`;
+  on('#extNova','click',()=>editarExt(null));on('#extCot','click',()=>atualizarExterior(true));on('#extNota','click',()=>document.getElementById('extNotaArq').click());on('#extNotaArq','change',e=>lerNotasExterior(e.target.files));on('[data-ext]','click',e=>abrirExt(e.currentTarget.dataset.ext));
+  if(semTopo)return `<div class="row" style="margin:14px 0 8px"><button class="btn gold flex1" id="extNova">+ Lançar compra/venda</button><button class="btn sec" id="extNota">Importar nota</button><button class="btn sec" id="extCot" aria-label="Atualizar cotações">↻</button><input type="file" id="extNotaArq" accept=".pdf,application/pdf" multiple hidden></div><p class="small muted" style="margin:0 2px 6px">Notas da Nomad em PDF: a compra ou venda entra sozinha, sem duplicar.</p>${usd?`<p class="small muted" style="margin:0 2px">Em dólar: US$ ${nf2.format(T.c)} → US$ ${nf2.format(T.v)} · dólar PTAX R$ ${nf2.format(usd)}</p>`:''}`;
   return `<div class="panel">${kpis3(T.cb,T.vb,['Aplicado (R$)','Valor hoje (R$)'])}<div class="row between small" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><span class="muted">Em dólar</span><b class="num">US$ ${nf2.format(T.c)} → US$ ${nf2.format(T.v)}</b></div>${usd?`<div class="small muted" style="margin-top:4px">Dólar PTAX: R$ ${nf2.format(usd)}</div>`:''}</div>
   <div style="margin:14px 0 8px">${seg('carteira',SEG_CART)}</div>
   <div class="row" style="margin:8px 0"><button class="btn gold flex1" id="extNova">+ Lançar compra/venda</button><button class="btn sec" id="extCot">↻ Cotações</button></div>
@@ -1424,6 +1424,21 @@ function vCarteiraNova(){UI.sub.carteira=UI.sub.carteira||'todos';const f=UI.sub
   </div>`}
 function ncEditarMetas(){const M=ncMetas();sheet(`<h3>Metas de alocação</h3><p class="small muted" style="margin-top:0">Quanto você quer ter em cada classe (em %).</p>${Object.keys(NC_CLS).map(k=>`<label class="f" for="nm_${k}">${NC_CLS[k].n}</label><input id="nm_${k}" inputmode="decimal" value="${M[k]}">`).join('')}
   <button class="btn gold full" style="margin-top:14px" id="nmOk">Salvar metas</button>`);document.getElementById('nmOk').onclick=()=>{for(const k in NC_CLS)M[k]=parseBR(document.getElementById('nm_'+k).value)||0;save();fechaSheet();render();toast('Metas salvas')}}
+// ---------- notas do exterior: Nomad (Apex Clearing) ----------
+function ehNotaNomad(txt){return /Trade Confirmation/i.test(txt)&&/(Nomad|Apex Clearing)/i.test(txt)}
+function parseNotaNomad(txt){const L=txt.split(/\r?\n/).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);const ops=[];let tipo=null;const n=s=>parseFloat(String(s).replace(/,/g,''));
+  const re=/^(\d{4}-\d{2}-\d{2})\s+(\d{4}-\d{2}-\d{2})\s+([A-Z][A-Z0-9.\-]{0,9})\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)/;
+  for(let i=0;i<L.length;i++){const l=L[i];if(/^You\s+Bought/i.test(l)){tipo='C';continue}if(/^You\s+Sold/i.test(l)){tipo='V';continue}
+    const m=l.match(re);if(!m||!tipo)continue;let trade='';for(let j=i+1;j<Math.min(L.length,i+4);j++){const t=L[j].match(/Trade#:\s*([A-Z0-9]+)/i);if(t){trade=t[1];break}}
+    ops.push({t:m[3],tipo,d:m[1],q:n(m[4]),p:n(m[5]),c:Math.round((n(m[7])+n(m[8])+n(m[9]))*100)/100,trade})}
+  return ops}
+function importarNotaNomad(txt,arquivo){const ops=parseNotaNomad(txt);if(!ops.length){toast(arquivo+': nota da Nomad sem operações reconhecidas.');return 0}
+  let novos=0,dup=0;for(const o of ops){const id='nomad-'+(o.trade||o.t+o.d+o.q);
+    if(extLista().some(x=>x.id===id||(x.t===o.t&&x.d===o.d&&x.tipo===o.tipo&&Math.abs(x.q-o.q)<0.0005))){dup++;continue}
+    extLista().push({id,t:o.t,tipo:o.tipo,d:o.d,q:o.q,p:o.p,c:o.c,orig:'Nomad (nota)',arquivo});novos++}
+  if(novos)save();toast(`${arquivo}: ${novos} operação(ões) no exterior importada(s)${dup?`, ${dup} já existia(m)`:''}.`);return novos}
+async function lerNotasExterior(files){let tot=0;for(const f of [...files]){try{const pags=await pdfPaginas(f);const txt=pags.join('\n');if(ehNotaNomad(txt))tot+=importarNotaNomad(txt,f.name);else toast(f.name+': não reconheci como nota da Nomad.')}catch(e){toast(f.name+': não consegui ler o PDF.')}}
+  if(tot){render();atualizarExterior(false)}}
 function contaMovs(t){return S.ops.filter(o=>o.t===t).length+eventosAplicados().filter(e=>e.t===t||e.para===t).length}
 function historicoAtivo(t){
   const ORIG={b3:'B3',nota:'Nota',manual:'Manual',saldo:'Saldo anterior'};
@@ -1668,11 +1683,12 @@ async function lerArquivos(files){
     try{
       if(/\.(xlsx|xls|csv)$/i.test(f.name)||/sheet|excel/.test(f.type)){const L=await lerPlanilha(f);if(L.tipo)adicionarPlanilhaB3(L,f.name);else toast(f.name+': não reconheci como extrato da B3.')}
       else if(/\.txt$/i.test(f.name)||f.type==='text/plain') adicionarTexto(await f.text(),f.name);
-      else adicionarPaginas(await pdfPaginas(f),f.name);
+      else{const pg=await pdfPaginas(f);const tx=pg.join('\n');if(ehNotaNomad(tx)){if(importarNotaNomad(tx,f.name))UI._ext=1}else adicionarPaginas(pg,f.name)}
     }catch(e){UI.notas.push({id:nid('n'),arquivo:f.name,file:f,status:e&&e.name==='PasswordException'?'senha':'erro',ops:[]})}
     UI.lendo.feito++;render();
   }
   UI.lendo=null;reavaliar();render();
+  if(UI._ext&&!UI.notas.length&&!UI.b3){UI._ext=0;atualizarExterior(false);return}UI._ext=0;
   const ok=UI.notas.filter(n=>n.status==='ok').length;
   if(UI.b3&&!UI.notas.length){toast('Extratos da B3 lidos. Confira o resumo e importe.');return}
   toast(`${files.length} arquivo${files.length>1?'s':''} lido${files.length>1?'s':''}. ${ok} nota${ok===1?'':'s'} pronta${ok===1?'':'s'} para salvar.`);
