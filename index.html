@@ -1430,15 +1430,26 @@ function parseNotaNomad(txt){const L=txt.split(/\r?\n/).map(s=>s.replace(/\s+/g,
   const re=/^(\d{4}-\d{2}-\d{2})\s+(\d{4}-\d{2}-\d{2})\s+([A-Z][A-Z0-9.\-]{0,9})\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)\s+([\d,]*\.?\d+)/;
   for(let i=0;i<L.length;i++){const l=L[i];if(/^You\s+Bought/i.test(l)){tipo='C';continue}if(/^You\s+Sold/i.test(l)){tipo='V';continue}
     const m=l.match(re);if(!m||!tipo)continue;let trade='';for(let j=i+1;j<Math.min(L.length,i+4);j++){const t=L[j].match(/Trade#:\s*([A-Z0-9]+)/i);if(t){trade=t[1];break}}
-    ops.push({t:m[3],tipo,d:m[1],q:n(m[4]),p:n(m[5]),c:Math.round((n(m[7])+n(m[8])+n(m[9]))*100)/100,trade})}
+    ops.push({t:m[3],tipo,d:m[1],q:n(m[4]),p:n(m[5]),bruto:n(m[6]),c:Math.round((n(m[7])+n(m[8])+n(m[9]))*100)/100,liq:n(m[10]),trade})}
   return ops}
-function importarNotaNomad(txt,arquivo){const ops=parseNotaNomad(txt);if(!ops.length){toast(arquivo+': nota da Nomad sem operações reconhecidas.');return 0}
-  let novos=0,dup=0;for(const o of ops){const id='nomad-'+(o.trade||o.t+o.d+o.q);
-    if(extLista().some(x=>x.id===id||(x.t===o.t&&x.d===o.d&&x.tipo===o.tipo&&Math.abs(x.q-o.q)<0.0005))){dup++;continue}
-    extLista().push({id,t:o.t,tipo:o.tipo,d:o.d,q:o.q,p:o.p,c:o.c,orig:'Nomad (nota)',arquivo});novos++}
-  if(novos)save();toast(`${arquivo}: ${novos} operação(ões) no exterior importada(s)${dup?`, ${dup} já existia(m)`:''}.`);return novos}
-async function lerNotasExterior(files){let tot=0;for(const f of [...files]){try{const pags=await pdfPaginas(f);const txt=pags.join('\n');if(ehNotaNomad(txt))tot+=importarNotaNomad(txt,f.name);else toast(f.name+': não reconheci como nota da Nomad.')}catch(e){toast(f.name+': não consegui ler o PDF.')}}
-  if(tot){render();atualizarExterior(false)}}
+let _nomadPend=[];
+function nomadPreparar(txt,arquivo){const ops=parseNotaNomad(txt);if(!ops.length){toast(arquivo+': nota da Nomad sem operações reconhecidas.');return 0}
+  for(const o of ops){o.id='nomad-'+(o.trade||o.t+o.d+o.q);o.arquivo=arquivo;
+    o.dup=extLista().some(x=>x.id===o.id||(x.t===o.t&&x.d===o.d&&x.tipo===o.tipo&&Math.abs(x.q-o.q)<0.0005))||_nomadPend.some(x=>x.id===o.id);_nomadPend.push(o)}return ops.length}
+function nomadResumo(){const P=_nomadPend;if(!P.length)return;const novas=P.filter(o=>!o.dup);const tot=t=>novas.filter(o=>o.tipo===t).reduce((s,o)=>s+o.q*o.p+(t==='C'?o.c:-o.c),0);
+  const arqs=[...new Set(P.map(o=>o.arquivo))];
+  sheet(`<h3>Notas da Nomad</h3><p class="small muted" style="margin-top:0">${arqs.length} arquivo${arqs.length>1?'s':''} · ${P.length} operaç${P.length>1?'ões':'ão'} encontrada${P.length>1?'s':''}. Confira antes de importar.</p>
+  <div class="grid2" style="margin-bottom:10px"><div class="panel kpi" style="margin:0"><div class="l">Compras</div><div class="v num">US$ ${nf2.format(tot('C'))}</div></div><div class="panel kpi" style="margin:0"><div class="l">Vendas</div><div class="v num">US$ ${nf2.format(tot('V'))}</div></div></div>
+  <div class="list">${P.map(o=>`<div class="item" style="${o.dup?'opacity:.55':''}"><div class="flex1"><div class="tk">${esc(o.t)} <span class="badge ${o.tipo==='C'?'b-rec':'b-warn'}">${o.tipo==='C'?'Compra':'Venda'}</span></div>
+    <div class="small muted">${dt(o.d)} · ${String(+o.q.toFixed(6)).replace('.',',')} × US$ ${String(o.p).replace('.',',')}${o.c?` · taxas US$ ${nf2.format(o.c)}`:''}</div>
+    <div class="small ${o.dup?'muted':''}" style="${o.dup?'':'color:var(--ok)'}">${o.dup?'Já lançada, será ignorada':'Nova'}${o.trade?` · nº ${esc(o.trade)}`:''}</div></div>
+    <div class="right num"><b>US$ ${nf2.format(o.q*o.p)}</b></div></div>`).join('')}</div>
+  <div class="row" style="margin-top:14px"><button class="btn sec" id="nmCanc">Cancelar</button><button class="btn gold flex1" id="nmOk" ${novas.length?'':'disabled'}>${novas.length?`Importar ${novas.length} operaç${novas.length>1?'ões':'ão'}`:'Nada novo para importar'}</button></div>`);
+  document.getElementById('nmCanc').onclick=()=>{_nomadPend=[];fechaSheet()};
+  document.getElementById('nmOk').onclick=()=>{for(const o of novas)extLista().push({id:o.id,t:o.t,tipo:o.tipo,d:o.d,q:o.q,p:o.p,c:o.c,orig:'Nomad (nota)',arquivo:o.arquivo});_nomadPend=[];save();fechaSheet();
+    UI.tab='carteira';UI.sub.carteira='ext';render();window.scrollTo(0,0);toast(`${novas.length} operaç${novas.length>1?'ões importadas':'ão importada'} da Nomad`);atualizarExterior(false)}}
+async function lerNotasExterior(files){_nomadPend=[];for(const f of [...files]){try{const pags=await pdfPaginas(f);const txt=pags.join('\n');if(ehNotaNomad(txt))nomadPreparar(txt,f.name);else toast(f.name+': não reconheci como nota da Nomad.')}catch(e){toast(f.name+': não consegui ler o PDF.')}}
+  const el=document.getElementById('extNotaArq');if(el)el.value='';nomadResumo()}
 function contaMovs(t){return S.ops.filter(o=>o.t===t).length+eventosAplicados().filter(e=>e.t===t||e.para===t).length}
 function historicoAtivo(t){
   const ORIG={b3:'B3',nota:'Nota',manual:'Manual',saldo:'Saldo anterior'};
@@ -1678,17 +1689,17 @@ async function lerArquivos(files){
   files=files.filter(f=>/\.(pdf|txt|xlsx|xls|csv)$/i.test(f.name)||/pdf|text|sheet|excel/.test(f.type));
   if(!files.length){toast('Escolha notas em PDF ou extratos da B3 em Excel.');return}
   UI.tab='lancar';UI.sub.lancar='importar';UI.notaAberta=null;
-  UI.lendo={total:files.length,feito:0};render();
+  _nomadPend=[];UI.lendo={total:files.length,feito:0};render();
   for(const f of files){
     try{
       if(/\.(xlsx|xls|csv)$/i.test(f.name)||/sheet|excel/.test(f.type)){const L=await lerPlanilha(f);if(L.tipo)adicionarPlanilhaB3(L,f.name);else toast(f.name+': não reconheci como extrato da B3.')}
       else if(/\.txt$/i.test(f.name)||f.type==='text/plain') adicionarTexto(await f.text(),f.name);
-      else{const pg=await pdfPaginas(f);const tx=pg.join('\n');if(ehNotaNomad(tx)){if(importarNotaNomad(tx,f.name))UI._ext=1}else adicionarPaginas(pg,f.name)}
+      else{const pg=await pdfPaginas(f);const tx=pg.join('\n');if(ehNotaNomad(tx)){if(nomadPreparar(tx,f.name))UI._ext=1}else adicionarPaginas(pg,f.name)}
     }catch(e){UI.notas.push({id:nid('n'),arquivo:f.name,file:f,status:e&&e.name==='PasswordException'?'senha':'erro',ops:[]})}
     UI.lendo.feito++;render();
   }
   UI.lendo=null;reavaliar();render();
-  if(UI._ext&&!UI.notas.length&&!UI.b3){UI._ext=0;atualizarExterior(false);return}UI._ext=0;
+  if(UI._ext){UI._ext=0;nomadResumo();if(!UI.notas.length&&!UI.b3)return}
   const ok=UI.notas.filter(n=>n.status==='ok').length;
   if(UI.b3&&!UI.notas.length){toast('Extratos da B3 lidos. Confira o resumo e importe.');return}
   toast(`${files.length} arquivo${files.length>1?'s':''} lido${files.length>1?'s':''}. ${ok} nota${ok===1?'':'s'} pronta${ok===1?'':'s'} para salvar.`);
