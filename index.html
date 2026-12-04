@@ -205,6 +205,12 @@ td input{padding:5px 7px;min-width:78px}
 .nc-bars div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
 .nc-bars span{width:100%;background:var(--grain);opacity:.8;border-radius:3px 3px 0 0;min-height:2px}
 .nc-bars small{font-size:10px;color:var(--muted);margin-top:3px}
+.nc-bars div{cursor:pointer}.nc-bars em{width:100%;display:flex;flex-direction:column-reverse;border-radius:3px 3px 0 0;overflow:hidden;min-height:2px;background:var(--line);transition:opacity .15s}.nc-bars em i{display:block;min-height:1px}
+.nc-bars.sel div:not(.on) em{opacity:.35}.nc-bars div.on small{color:var(--ink);font-weight:700}
+.nc-pcls{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.nc-pcls button{border:1px solid var(--line);background:none;color:var(--muted);border-radius:99px;padding:5px 11px;font:600 12px inherit;cursor:pointer;display:flex;align-items:center;gap:5px}.nc-pcls button[aria-pressed=true]{background:var(--field);color:var(--ink);border-color:var(--ink)}
+.nc-pcls i,.nc-pdet i,.nc-pleg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:0}
+.nc-pdet{border-top:1px solid var(--line);padding-top:8px;margin-top:4px}.nc-ptk{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:12px}
+.nc-pleg{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:6px;margin-top:10px}.nc-pleg button{border:1px solid var(--line);background:none;color:inherit;border-radius:10px;padding:7px 8px;text-align:left;cursor:pointer;font:inherit;font-size:12px}.nc-pleg b{display:block;font-size:14px;margin-top:2px}.nc-pleg small{color:var(--muted);font-size:10.5px}
 .nc-dt{width:44px;text-align:center;background:var(--surface2);border-radius:10px;padding:4px 0;line-height:1.1;flex:none}
 .nc-dt b{font:700 15px "Bricolage Grotesque",sans-serif;display:block}.nc-dt small{font-size:10.5px;color:var(--muted)}
 .nc-ins{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
@@ -1240,7 +1246,19 @@ function dolarHoje(){const U=idxs().usd,ks=Object.keys(U).sort();return ks.lengt
 function dolarEm(d){const U=idxs().usd,ks=Object.keys(U).sort();let v=null;for(const k of ks){if(k>d)break;v=U[k]}return v||dolarHoje()}
 // ---------- exterior ----------
 async function cotacaoUS(t){const r=await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(t)}?range=1d&interval=1d`);if(!r.ok)throw new Error(r.status);const j=await r.json();const m=j.chart&&j.chart.result&&j.chart.result[0]&&j.chart.result[0].meta;if(!m||m.regularMarketPrice==null)throw new Error('sem preço');return {p:m.regularMarketPrice,pc:m.chartPreviousClose??m.previousClose??null,d:new Date((m.regularMarketTime||Date.now()/1000)*1000).toISOString().slice(0,10)}}
-async function atualizarExterior(manual){const ts=[...new Set(extLista().map(o=>o.t))];S.cotExt=S.cotExt||{};let ok=0;for(const t of ts){try{S.cotExt[t]=await cotacaoUS(t);ok++}catch(e){}}if(ok)save();if(manual)toast(ok?`Cotações do exterior atualizadas (${ok})`:'Não consegui buscar as cotações do exterior agora');if(UI.tab==='carteira')render()}
+const EXT_PAG={O:15,STAG:15,REXR:15,JEPQ:3,JEPI:3,TFLO:4,SGOV:4,SCHD:4,VOO:4,VTI:4,VNQ:4};
+function extProvAtrasado(){const a=(S.extProv||{})._at;return !a||Date.now()-a>20*3600e3}
+async function atualizarProvExt(forcar){if(!extLista().length||window._provExtRod)return;if(!forcar&&!extProvAtrasado())return;window._provExtRod=1;
+  try{const ts=[...new Set(extLista().map(o=>o.t))];const d0=extLista().map(o=>o.d).sort()[0];const ini=Math.floor(new Date(d0+'T00:00:00Z').getTime()/1000)-86400*40;const fim=Math.floor(Date.now()/1000)+86400*60;const P=Object.assign({},S.extProv||{});let ok=0;
+    for(const t of ts){try{const r=await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(t)}?period1=${ini}&period2=${fim}&interval=1mo&events=div`);if(!r.ok)throw 0;const j=await r.json();const res=j.chart&&j.chart.result&&j.chart.result[0];if(!res)throw 0;const dv=(res.events&&res.events.dividends)||{};
+      P[t]=Object.values(dv).map(x=>({ex:new Date(x.date*1000).toISOString().slice(0,10),v:+x.amount})).filter(x=>x.v>0).sort((a,b)=>a.ex<b.ex?-1:1);ok++}catch(e){}}
+    if(ok){P._at=Date.now();S.extProv=P;save();if(UI.tab==='carteira')render()}}finally{window._provExtRod=0}}
+function extQtdEm(t,d){let q=0;for(const o of extLista())if(o.t===t&&o.d<d)q+=o.tipo==='C'?o.q:-o.q;return q}
+function extProventos(){const P=S.extProv||{};const ir=((S.cfg&&S.cfg.irExt!=null)?S.cfg.irExt:30)/100;const out=[];
+  for(const t in P){if(t==='_at'||!Array.isArray(P[t]))continue;for(const x of P[t]){const q=extQtdEm(t,x.ex);if(q<=1e-6)continue;const pag=somaDias(x.ex,EXT_PAG[t]??7);const usd=q*x.v;const bruto=usd*(dolarEm(pag)||0);
+    out.push({t,c:'ext',tipo:'dividendo',ex:x.ex,com:x.ex,pag,q,v:x.v,usd,bruto,ir:bruto*ir,liq:bruto*(1-ir),est:pag<=HOJE?'recebido':'anunciado'})}}
+  return out.sort((a,b)=>a.pag<b.pag?-1:1)}
+async function atualizarExterior(manual){atualizarProvExt(manual);const ts=[...new Set(extLista().map(o=>o.t))];S.cotExt=S.cotExt||{};let ok=0;for(const t of ts){try{S.cotExt[t]=await cotacaoUS(t);ok++}catch(e){}}if(ok)save();if(manual)toast(ok?`Cotações do exterior atualizadas (${ok})`:'Não consegui buscar as cotações do exterior agora');if(UI.tab==='carteira')render()}
 function extPosicoes(){const P={};for(const o of extLista().slice().sort((a,b)=>a.d<b.d?-1:1)){const p=P[o.t]=P[o.t]||{t:o.t,q:0,custo:0,custoBRL:0,res:0};if(o.tipo==='C'){p.q+=o.q;p.custo+=o.q*o.p+(o.c||0);p.custoBRL+=(o.q*o.p+(o.c||0))*(dolarEm(o.d)||0)}else{const pm=p.q?p.custo/p.q:0,pmB=p.q?p.custoBRL/p.q:0;p.res+=o.q*(o.p-pm)-(o.c||0);p.custo-=pm*o.q;p.custoBRL-=pmB*o.q;p.q-=o.q}}
   const usd=dolarHoje();return Object.values(P).filter(p=>p.q>1e-9).map(p=>{const c=(S.cotExt||{})[p.t];const cot=c?c.p:(p.custo/p.q);const v=p.q*cot;return Object.assign(p,{pm:p.custo/p.q,cot,temCot:!!c,valor:v,valorBRL:usd?v*usd:0,pc:c&&c.pc})}).sort((a,b)=>b.valor-a.valor)}
 function extTotais(){const P=extPosicoes();const v=P.reduce((s,p)=>s+p.valor,0),c=P.reduce((s,p)=>s+p.custo,0),vb=P.reduce((s,p)=>s+p.valorBRL,0),cb=P.reduce((s,p)=>s+p.custoBRL,0);return {v,c,vb,cb,n:P.length}}
@@ -1369,25 +1387,37 @@ function vCarteiraNova(){UI.sub.carteira=UI.sub.carteira||'todos';const f=UI.sub
   const ALL=ncItens();if(!ALL.length)return vazio('Sua carteira está vazia','Importe suas notas de corretagem ou lance uma compra manual para começar.');
   const total=ALL.reduce((s,x)=>s+x.v,0),L=ALL.filter(x=>!f||x.c===f);const v=L.reduce((s,x)=>s+x.v,0),ap=L.reduce((s,x)=>s+x.ap,0),res=v-ap;
   const vd=f==='acao'||f==='fii'?variacaoCarteira(f):!f?variacaoCarteira('todos'):null;const dia=(vd?vd.val:0)+L.filter(x=>x.c==='ext').reduce((s,x)=>s+x.dia,0);
-  const E=entradas();const rec=E.filter(e=>e.est==='recebido');const provTot=rec.reduce((s,e)=>s+e.liq,0);
-  const meses=[];for(let i=11;i>=0;i--)meses.push(addM(HOJE.slice(0,7),-i));const pm=meses.map(m=>rec.filter(e=>e.pag.slice(0,7)===m).reduce((s,e)=>s+e.liq,0));const prov12=pm.reduce((a,b)=>a+b,0);
-  const anos={};rec.forEach(e=>{const a=e.pag.slice(0,4);anos[a]=(anos[a]||0)+e.liq});
-  setTimeout(()=>{if(!S.hist||!S.hist._at)ncAtualizarHist(false)},300);
+  const E=entradas(),XP=extProventos();const recAll=[...E.filter(e=>e.est==='recebido').map(e=>Object.assign({},e,{c:ativo(e.t).tipo==='fii'?'fii':'acao'})),...XP.filter(e=>e.est==='recebido')];const provTot=recAll.reduce((s,e)=>s+e.liq,0);
+  const PC=['acao','fii','ext'];const pcls=f&&PC.includes(f)?f:(PC.includes(UI.ncProvCls)?UI.ncProvCls:'todos');const rec=pcls==='todos'?recAll:recAll.filter(e=>e.c===pcls);
+  const meses=[];for(let i=11;i>=0;i--)meses.push(addM(HOJE.slice(0,7),-i));
+  const somaCls=L2=>{const o={acao:0,fii:0,ext:0,t:0};L2.forEach(e=>{o[e.c]+=e.liq;o.t+=e.liq});return o};
+  const pmC=meses.map(m=>somaCls(rec.filter(e=>e.pag.slice(0,7)===m)));const pm=pmC.map(x=>x.t);const prov12=pm.reduce((a,b)=>a+b,0);
+  const tot12=somaCls(recAll.filter(e=>e.pag.slice(0,7)>=meses[0]));
+  const anosK=[...new Set(rec.map(e=>e.pag.slice(0,4)))].sort();const paC=anosK.map(a=>somaCls(rec.filter(e=>e.pag.slice(0,4)===a)));const provTotC=rec.reduce((s,e)=>s+e.liq,0);
+  setTimeout(()=>{if(!S.hist||!S.hist._at)ncAtualizarHist(false);if(extLista().length&&extProvAtrasado())atualizarProvExt(false)},300);
   on('[data-nccat]','click',e=>{UI.sub.carteira=e.currentTarget.dataset.nccat||'todos';render();window.scrollTo(0,0)});
   on('[data-ncit]','click',e=>{const x=ALL.find(z=>z.k===e.currentTarget.dataset.ncit);if(x)x.abrir()});
   on('[data-ncord]','click',e=>{UI.ncOrd=e.currentTarget.dataset.ncord;render()});
   on('#ncMais','click',()=>{UI.ncTodos=true;render()});
-  on('[data-ncprov]','click',e=>{UI.ncProv=e.currentTarget.dataset.ncprov;render()});
+  on('[data-ncprov]','click',e=>{UI.ncProv=e.currentTarget.dataset.ncprov;UI.ncProvSel=null;render()});
+  on('[data-ncpcls]','click',e=>{UI.ncProvCls=e.currentTarget.dataset.ncpcls;UI.ncProvSel=null;render()});
+  on('[data-ncbar]','click',e=>{const k=e.currentTarget.dataset.ncbar;UI.ncProvSel=UI.ncProvSel===k?null:k;render()});
   on('#ncIrDiv','click',()=>{UI.tab='inicio';render();window.scrollTo(0,0)});
   on('#ncMetas','click',ncEditarMetas);
   const M=ncMetas();const por={};for(const k in NC_CLS)por[k]=ALL.filter(x=>x.c===k).reduce((s,x)=>s+x.v,0);
   const ord=UI.ncOrd||'v';L.sort(ord==='v'?(a,b)=>b.v-a.v:ord==='r'?(a,b)=>(b.ap?b.v/b.ap:0)-(a.ap?a.v/a.ap:0):(a,b)=>a.t.localeCompare(b.t));const lim=UI.ncTodos||f?L.length:8;const mxv=Math.max(...L.map(x=>x.v),1);
   const cor=n=>n>=0?'var(--ok)':'var(--bad)',sn=n=>n>=0?'+':'−';
   const setor={};L.forEach(x=>{const k=f?x.setor:(x.c==='rf'?'Renda fixa':x.c==='ext'?'Exterior':x.setor);setor[k]=(setor[k]||0)+x.v});const SE=Object.entries(setor).sort((a,b)=>b[1]-a[1]);
-  const pmax=Math.max(...pm,1),pa=Object.entries(anos).sort(),pamax=Math.max(...pa.map(x=>x[1]),1);const modoP=UI.ncProv||'m';
+  const modoP=UI.ncProv||'m';const barras=modoP==='m'?meses.map((m,i)=>({k:m,l:MESES[+m.slice(5)-1],nome:MESES[+m.slice(5)-1]+'/'+m.slice(2,4),x:pmC[i]})):anosK.map((a,i)=>({k:a,l:a.slice(2),nome:a,x:paC[i]}));
+  const bmax=Math.max(...barras.map(b=>b.x.t),1);const bsel=barras.find(b=>b.k===UI.ncProvSel);
+  const NPC={acao:'Ações',fii:'FIIs',ext:'Exterior'};const pdet=b=>{const it=rec.filter(e=>e.pag.startsWith(b.k));const pt={};it.forEach(e=>{const k=e.t+'|'+e.c;pt[k]=(pt[k]||0)+e.liq});const tops=Object.entries(pt).sort((a,c)=>c[1]-a[1]);
+    return `<div class="nc-pdet"><div class="row between"><b>${b.nome}</b><b class="num">${brl(b.x.t)}</b></div>${pcls==='todos'?`<div class="small muted">${PC.filter(k=>b.x[k]>0).map(k=>`<i style="background:${NC_CLS[k].c}"></i>${NPC[k]} ${brl(b.x[k])}`).join(' · ')||'Nenhum provento'}</div>`:''}
+      ${tops.length?`<div class="nc-ptk">${tops.slice(0,12).map(([k,val])=>{const [t,c]=k.split('|');return `<span><i style="background:${NC_CLS[c].c}"></i>${esc(t)} <b class="num">${brl(val)}</b></span>`}).join('')}${tops.length>12?`<span class="muted">+${tops.length-12}</span>`:''}</div>`:''}</div>`};
+  const pvCls=pcls==='todos'?total:por[pcls];
   // próximos 90 dias
   const lim90=new Date(Date.now()+90*864e5).toISOString().slice(0,10);
   const prox=[...E.filter(e=>e.est!=='recebido'&&e.pag>=HOJE&&e.pag<=lim90).map(e=>({d:e.pag,t:e.t,s:(e.est==='provisionado'?'Provisionado':e.est==='anunciado'?'Anunciado':'Previsto')+' · '+(e.tipo||'provento'),v:e.liq,c:ativo(e.t).tipo==='fii'?'fii':'acao'})),
+    ...XP.filter(e=>e.est!=='recebido'&&e.pag>=HOJE&&e.pag<=lim90).map(e=>({d:e.pag,t:e.t,s:`Estimado · dividendo US$ ${nf2.format(e.usd*(1-((S.cfg&&S.cfg.irExt!=null?S.cfg.irExt:30)/100)))}`,v:e.liq,c:'ext'})),
     ...rfLista().filter(x=>x.tipo!=='TD'&&rfCalc(x).ativo&&x.venc&&x.venc>=HOJE&&x.venc<=lim90).map(x=>({d:x.venc,t:`${x.tipo} ${x.emissor}`,s:'Vencimento · '+rfTaxaTxt(x),v:rfValorEm(x,x.venc)||x.valor,c:'rf'}))].sort((a,b)=>a.d<b.d?-1:1).slice(0,8);
   // para ficar de olho
   const fora=Object.keys(NC_CLS).map(k=>({k,p:total?por[k]/total*100:0})).sort((a,b)=>(b.p-M[b.k])-(a.p-M[a.k]));
@@ -1418,12 +1448,15 @@ function vCarteiraNova(){UI.sub.carteira=UI.sub.carteira||'todos';const f=UI.sub
   ${(!f||f==='acao'||f==='fii')?(()=>{const C=carteira();const vend=tickers().filter(t=>!C.some(c=>c.t===t)&&S.ops.some(o=>o.t===t));if(!vend.length)return'';on('#btnVendidos','click',()=>{sheet(`<h3>Ativos que você já teve</h3><div class="list">${vend.map(t=>`<button class="item" onclick="abrirAtivo('${t}')">${ativo(t).tipo==='fii'?ncLogoFii(t,'sm'):logo(t,'sm')}<div class="flex1"><div class="tk">${t}</div><div class="small muted ellip">${esc(ativo(t).nome)} · ${contaMovs(t)} movimentações</div></div><span class="muted">›</span></button>`).join('')}</div>`)});return `<button class="btn sec full" id="btnVendidos" style="margin-top:10px">Ver ativos que já vendi (${vend.length})</button>`})():''}
   <h2 class="nc-h">${f==='rf'?'Peso por banco':f==='ext'?'Peso por tipo':'Peso por setor'}</h2>
   <div class="panel nc-set">${SE.slice(0,10).map(([k,val])=>`<div class="row between small"><span>${esc(k)}</span><b class="num">${pct(v?val/v*100:0)}</b></div><div class="meta-bar" style="height:6px;margin:3px 0 9px"><i style="width:${val/SE[0][1]*100}%;background:${f?NC_CLS[f].c:'var(--field)'}"></i></div>`).join('')}</div>
-  ${!f?`<h2 class="nc-h">Proventos <button class="small" id="ncIrDiv" style="background:none;border:0;color:var(--grain);font-weight:600;cursor:pointer">abrir Dividendos</button></h2>
-  <div class="panel"><div class="row between"><div><div class="small muted">${modoP==='m'?'Últimos 12 meses':'Desde o início'}</div><b class="num" style="font:800 22px 'Bricolage Grotesque',sans-serif">${brl(modoP==='m'?prov12:provTot)}</b></div>
+  ${(!f||PC.includes(f))?`<h2 class="nc-h">Proventos${f?' · '+NPC[f]:''} <button class="small" id="ncIrDiv" style="background:none;border:0;color:var(--grain);font-weight:600;cursor:pointer">abrir Dividendos</button></h2>
+  <div class="panel">${!f?`<div class="nc-pcls" role="group" aria-label="Tipo de investimento">${[['todos','Todos'],...PC.filter(k=>recAll.some(e=>e.c===k)).map(k=>[k,NPC[k]])].map(([k,n])=>`<button data-ncpcls="${k}" aria-pressed="${pcls===k}">${k!=='todos'?`<i style="background:${NC_CLS[k].c}"></i>`:''}${n}</button>`).join('')}</div>`:''}
+   <div class="row between"><div><div class="small muted">${modoP==='m'?'Últimos 12 meses':'Desde o início'}${pcls!=='todos'?' · '+NPC[pcls]:''}</div><b class="num" style="font:800 22px 'Bricolage Grotesque',sans-serif">${brl(modoP==='m'?prov12:provTotC)}</b></div>
    <div class="seg" style="width:140px">${[['m','Mês'],['a','Ano']].map(([k,n])=>`<button data-ncprov="${k}" aria-pressed="${modoP===k}">${n}</button>`).join('')}</div></div>
-   <div class="nc-bars">${(modoP==='m'?meses.map((m,i)=>[MESES[+m.slice(5)-1],pm[i]]):pa).map(([l,val])=>`<div title="${l}: ${brl(val)}"><span style="height:${val/(modoP==='m'?pmax:pamax)*100}%"></span><small>${l}</small></div>`).join('')}</div>
-   <div class="small muted">${modoP==='m'?`Média de ${brl(prov12/12)} por mês · yield ${pct(total?prov12/total*100:0)} ao ano`:'Total recebido por ano'}</div></div>
-  <h2 class="nc-h">Próximos 90 dias</h2>
+   <div class="nc-bars${bsel?' sel':''}">${barras.map(b=>`<div data-ncbar="${b.k}" class="${bsel&&bsel.k===b.k?'on':''}" title="${b.nome}: ${brl(b.x.t)}"><em style="height:${b.x.t/bmax*100}%">${(pcls==='todos'?PC:[pcls]).filter(k=>b.x[k]>0).map(k=>`<i style="flex:${b.x[k]};background:${NC_CLS[k].c}"></i>`).join('')}</em><small>${b.l}</small></div>`).join('')}</div>
+   ${bsel?pdet(bsel):`<div class="small muted">${modoP==='m'?`Média de ${brl(prov12/12)} por mês · yield ${pct(pvCls?prov12/pvCls*100:0)} ao ano`:'Total recebido por ano'} · toque numa barra para ver o detalhe</div>`}
+   ${pcls==='todos'&&!f?`<div class="nc-pleg">${PC.filter(k=>tot12[k]>0).map(k=>`<button data-ncpcls="${k}"><i style="background:${NC_CLS[k].c}"></i>${NPC[k]}<b class="num">${brl(tot12[k])}</b><small class="num">${pct(tot12.t?tot12[k]/tot12.t*100:0)} · yield ${pct(por[k]?tot12[k]/por[k]*100:0)}</small></button>`).join('')}</div><div class="small muted" style="margin-top:6px">Últimos 12 meses por tipo · valores líquidos</div>`:''}
+   ${pcls==='ext'||f==='ext'?`<div class="small muted" style="margin-top:8px">Exterior: dividendos dos ativos que você tinha na data-com, convertidos pelo dólar PTAX do dia, já sem os ${(S.cfg&&S.cfg.irExt!=null?S.cfg.irExt:30)}% retidos nos EUA. Data de pagamento estimada.${XP.length?'':' Ainda buscando os dividendos — abra o app no celular com internet.'}</div>`:''}</div>`:''}
+  ${!f?`  <h2 class="nc-h">Próximos 90 dias</h2>
   <div class="list">${prox.length?prox.map(p=>`<div class="item"><div class="nc-dt"><b>${p.d.slice(8)}</b><small>${MESES[+p.d.slice(5,7)-1]}</small></div><div class="flex1"><div class="tk">${esc(p.t)}</div><div class="small muted">${esc(p.s)}</div></div><b class="num" style="color:${NC_CLS[p.c].c}">${brl(p.v)}</b></div>`).join(''):'<div class="item muted small">Nada previsto para os próximos 90 dias.</div>'}</div>
   ${ins.length?`<h2 class="nc-h">Para ficar de olho</h2><div class="nc-ins">${ins.map(h=>`<div class="panel">${h}</div>`).join('')}</div>`:''}`:''}
   </div>`}
