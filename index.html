@@ -78,6 +78,8 @@ h3{font-size:16px;margin:0 0 6px}
 .mini{background:none;border:0;padding:2px 4px;font-size:15px;cursor:pointer;line-height:1}
 .updbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#2F6B50;color:#F2F6EF;font-size:14px;max-width:520px;margin:0 auto}
 .pilula{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin:0 0 10px;font:inherit;font-size:13.5px;color:var(--ink);cursor:pointer;text-align:left}
+.divcls{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.divcls button{border:1px solid rgba(242,246,239,.35);background:none;color:var(--field-ink);border-radius:99px;padding:5px 13px;font:600 13px inherit;cursor:pointer;opacity:.9}.divcls button[aria-pressed=true]{background:var(--field-ink);color:var(--field);border-color:var(--field-ink);opacity:1}
+.divsplit{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.divsplit button{background:rgba(242,246,239,.12);border:0;color:var(--field-ink);border-radius:8px;padding:4px 9px;font:500 12.5px inherit;cursor:pointer}.divsplit b{font-weight:700;margin-left:3px}
 .heroGrid{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-top:8px}
 .heroGrid .hp{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .heroGrid b{font-weight:600;margin-left:3px}
@@ -941,7 +943,12 @@ function abrirLucroDetalhe(){
 function vInicio(){
   on('[data-ir-conf]','click',()=>{UI.tab='mais';UI.sub.mais='conferencia';render();window.scrollTo(0,0)});
   if(!S.ops.length){on('[data-ir-importar]','click',()=>{UI.tab='lancar';UI.sub.lancar='importar';render()});return vazio('Bem-vindo ao Aportô','Comece importando suas notas de corretagem. O app monta a carteira, o preço médio e calcula os proventos a receber.')}
-  const E=entradas(); const M=porMes(E); const cur=HOJE.slice(0,7); const prox=addM(cur,1);
+  const DC=['acao','fii','ext'],dcN={acao:'Ações',fii:'FIIs',ext:'Exterior'};const XP=extProventos();
+  const EALL=[...entradas().map(e=>Object.assign({},e,{c:ativo(e.t).tipo==='fii'?'fii':'acao'})),...XP].sort((a,b)=>a.pag<b.pag?-1:1);
+  const dcl=DC.includes(UI.divCls)&&EALL.some(e=>e.c===UI.divCls)?UI.divCls:'todos';const E=dcl==='todos'?EALL:EALL.filter(e=>e.c===dcl);const EL=E.filter(e=>e.c!=='ext');
+  setTimeout(()=>{if(extLista().length&&extProvAtrasado())atualizarProvExt(false)},400);
+  on('[data-divcls]','click',e=>{UI.divCls=e.currentTarget.dataset.divcls;render()});
+  const M=porMes(E); const cur=HOJE.slice(0,7); const prox=addM(cur,1);
   const somaMes=k=>{const m=M[k]||{};return (m.recebido||0)+(m.provisionado||0)+(m.anunciado||0)};
   const recMes=(M[cur]||{}).recebido||0;
   const PER={mes:'Este mês',ano:'Este ano',m12:'Últimos 12 meses',anoant:'Ano passado',tudo:'Desde o início',pers:'Período personalizado'};
@@ -966,18 +973,21 @@ function vInicio(){
     const seg=['recebido','provisionado','anunciado','projetado'].map(s=>`<i style="height:${(m[s]||0)/max*100}%;background:${s==='recebido'?'#E9C85A':s==='provisionado'?'#F4E2A0':s==='anunciado'?'rgba(242,246,239,.55)':'rgba(242,246,239,.22)'}"></i>`).join('');
     const tot=Object.values(m).reduce((a,b)=>a+b,0);
     return `<button class="stalk ${k===sel?'cur':''}" data-mes="${k}" aria-pressed="${k===sel}" aria-label="${mLbl(k)}: ${brl(tot)}"><div class="b" style="height:${Math.max(3,tot/max*100)}%">${seg}</div><span class="m">${mLbl(k)}</span></button>`}).join('');
-  const prox30=E.filter(e=>e.est!=='projetado'&&e.est!=='recebido').slice(0,6);
+  const prox30=EL.filter(e=>e.est!=='projetado'&&e.est!=='recebido').slice(0,6);
   const pend=eventosVisiveis().filter(e=>e.status==='pendente');
-  const datasCom=E.filter(e=>e.est==='anunciado').sort((a,b)=>a.com<b.com?-1:1);
+  const datasCom=EL.filter(e=>e.est==='anunciado').sort((a,b)=>a.com<b.com?-1:1);
   on('.stalk','click',e=>{UI.mesHero=e.currentTarget.dataset.mes;render()});
   on('#verMesLista','click',()=>{UI.tab='proventos';UI.sub.proventos='calendario';UI.mesSel=sel;render();window.scrollTo(0,0)});
   on('#irEventos','click',()=>{UI.tab='mais';UI.sub.mais='eventos';render()});
   return `${pendencias()?`<div class="alert warn" style="margin:0 0 12px"><b>Conferência com a B3:</b> ${pendencias()} pendência${pendencias()>1?'s':''} para revisar. Você pode resolver aos poucos, elas ficam guardadas. <button class="btn ghost" data-ir-conf style="padding:2px 6px">Resolver</button></div>`:''}
   ${pilulaHoje()}
   <section class="hero">
-    <div class="lbl">${mLbl(sel)}/${sel.slice(2,4)}${sel===cur?' · mês atual':sel<cur?' · já passou':''}</div>
+    <div class="divcls" role="group" aria-label="Tipo de investimento">${[['todos','Todos'],...DC.filter(k=>EALL.some(e=>e.c===k)).map(k=>[k,dcN[k]])].map(([k,n])=>`<button data-divcls="${k}" aria-pressed="${dcl===k}">${n}</button>`).join('')}</div>
+    <div class="lbl">${dcl!=='todos'?dcN[dcl]+' · ':''}${mLbl(sel)}/${sel.slice(2,4)}${sel===cur?' · mês atual':sel<cur?' · já passou':''}</div>
     <div class="big num">${brl(v('recebido')+v('provisionado')+v('anunciado')+v('projetado'))}</div>
     ${(()=>{const P=[['recebido','Recebido','#E9C85A'],['provisionado','Provisionado','#F4E2A0'],['anunciado','Anunciado','rgba(242,246,239,.55)'],['projetado','Projetado','rgba(242,246,239,.22)']].filter(x=>v(x[0])>0.005);return P.length?`<div class="heroGrid">${P.map(x=>`<span class="hp"><i class="dot" style="background:${x[2]}"></i>${x[1]} <b class="num">${brl(v(x[0]))}</b></span>`).join('')}</div>`:`<div class="sub">Nenhum provento neste mês.</div>`})()}
+    ${dcl==='todos'?(()=>{const b={};E.filter(e=>e.pag.slice(0,7)===sel).forEach(e=>{b[e.c]=(b[e.c]||0)+e.liq});const ks=DC.filter(k=>b[k]>0.005);return ks.length>1||(ks.length===1&&ks[0]==='ext')?`<div class="divsplit">${ks.map(k=>`<button data-divcls="${k}">${dcN[k]} <b class="num">${brl(b[k])}</b></button>`).join('')}</div>`:''})():''}
+    ${dcl==='ext'?`<div class="sub" style="margin-top:6px">Dividendos dos EUA já sem os 30% retidos lá, em reais pelo dólar do dia. Data de pagamento estimada.</div>`:''}
     <button class="btn ghost" id="verMesLista" style="color:var(--field-ink);padding:6px 0;opacity:.9">Ver os pagamentos de ${mLbl(sel)} ›</button>
     <div class="stalks">${stalks}</div>
     <div class="legend">
@@ -997,7 +1007,7 @@ function vInicio(){
       ${pr==='pers'?`<div class="row" style="gap:6px;margin-top:6px"><input type="date" id="kIni" value="${rIni}" aria-label="De" style="padding:6px"><input type="date" id="kFim" value="${rFim}" aria-label="Até" style="padding:6px"></div>`:`<div class="l small">${pr==='tudo'?'desde '+dt(((S.provB3||[]).map(p=>p.pag).sort()[0])||HOJE):dt(rIni)+' a '+dt(rFim)}</div>`}</div>
   </div>
   <div class="panel" style="margin-top:10px">
-    <div class="row between"><div><div class="muted small">Renda média mensal (12 meses)</div><div class="kpi"><span class="v num">${brl(media)}</span></div></div><div class="right small muted">Meta<br><b class="num" style="color:var(--ink)">${brl(S.cfg.meta)}</b></div></div>
+    <div class="row between"><div><div class="muted small">Renda média mensal (12 meses)${dcl!=='todos'?' · '+dcN[dcl]:''}</div><div class="kpi"><span class="v num">${brl(media)}</span></div></div><div class="right small muted">Meta<br><b class="num" style="color:var(--ink)">${brl(S.cfg.meta)}</b></div></div>
     <div class="meta-bar" role="progressbar" aria-valuenow="${metaPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${metaPct}%"></i></div>
     <div class="small muted" style="margin-top:6px">${metaPct.toFixed(0)}% da meta</div>
   </div>
