@@ -578,10 +578,18 @@ const logoGrande=(t=96)=>`<svg width="${t}" height="${t}" viewBox="0 0 1024 1024
 // ---------- Google ----------
 async function glInit(){if(_glInit)return;if(!GOOGLE_WEB_CLIENT)throw new Error('login Google ainda não configurado');await HVN.SocialLogin.initialize({google:{webClientId:GOOGLE_WEB_CLIENT,mode:'online'}});_glInit=true;}
 async function googleLogin(silencioso){if(WEB)return googleLoginWeb(silencioso);await glInit();
-  const r=await HVN.SocialLogin.login({provider:'google',options:{scopes:[DRIVE_SCOPE],...(silencioso?{filterByAuthorizedAccounts:true,autoSelectEnabled:true}:{forcePrompt:false})}});
+  const r=await HVN.SocialLogin.login({provider:'google',options:{scopes:[DRIVE_SCOPE],...(silencioso?{style:'bottom',filterByAuthorizedAccounts:true,autoSelectEnabled:true}:{forcePrompt:false})}});
   const res=r&&r.result||{};const at=res.accessToken&&res.accessToken.token;if(at){_tok=at;_tokExp=Date.now()+50*60e3;}
   return{email:res.profile&&res.profile.email,nome:res.profile&&res.profile.name,foto:res.profile&&res.profile.imageUrl,token:at};}
-async function tokenDrive(){if(_tok&&Date.now()<_tokExp)return _tok;const r=await googleLogin(true);if(!r.token)throw new Error('sem-token');return r.token;}
+// renova o acesso ao Drive sem mostrar a escolha de conta (usa a sessão já salva no celular)
+async function tokenSilencioso(){await glInit();const SL=HVN.SocialLogin;
+  try{await SL.refresh({provider:'google',options:{}})}catch(e){console.log('HV_REFRESH '+(e&&e.message))}
+  try{const a=await SL.getAuthorizationCode({provider:'google'});const at=a&&a.accessToken;if(at){_tok=at;_tokExp=Date.now()+40*60e3;return at}}catch(e){console.log('HV_AUTHCODE '+(e&&e.message))}
+  return null}
+let _tokP=null;
+async function tokenDrive(){if(_tok&&Date.now()<_tokExp)return _tok;if(_tokP)return _tokP;
+  _tokP=(async()=>{if(!WEB){const t=await tokenSilencioso();if(t)return t}const r=await googleLogin(true);if(!r.token)throw new Error('sem-token');return r.token})();
+  try{return await _tokP}finally{_tokP=null}}
 async function gapi(url,opt={},tentou){const t=await tokenDrive();const r=await fetch(url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+t}});
   if(r.status===401&&!tentou){_tok=null;return gapi(url,opt,true);}if(!r.ok)throw new Error('drive '+r.status+' '+(await r.text()).slice(0,200));return r;}
 
