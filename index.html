@@ -348,12 +348,15 @@ function consolidar(){
   C._ro=true;return C;
 }
 function nomeCarteira(id){return id==='todas'?'Todas as carteiras':((META.carteiras.find(c=>c.id===id)||{}).nome||'Principal')}
-function save(){POSC.clear();if(S._ro)return;try{localStorage.setItem(chaveDe(META.ativa),JSON.stringify(S))}catch(e){}try{marcarAlteracao()}catch(e){}}
+let _notifTimer=null;
+function save(){POSC.clear();if(S._ro)return;try{localStorage.setItem(chaveDe(META.ativa),JSON.stringify(S))}catch(e){}try{marcarAlteracao()}catch(e){}
+  clearTimeout(_notifTimer);_notifTimer=setTimeout(()=>{try{agendarNotificacoesProventos()}catch(e){}},2500)}
 function trocarCarteira(id){
   if(!S._ro)save();META.ativa=id;salvarMeta();
   S=id==='todas'?consolidar():lerCarteira(id);
   if(id!=='todas'){try{aplicarConhecidos();incorporarAutomatico()}catch(e){}}
   UI.notas=[];UI.b3=null;UI.notaAberta=null;POSC.clear();$('#sheetRoot').innerHTML='';aplicarTema();render();window.scrollTo(0,0);toast('Carteira: '+nomeCarteira(id));
+  setTimeout(()=>{try{agendarNotificacoesProventos()}catch(e){}},500);
 }
 function abrirCarteiras(){
   const linha=c=>{const d=c.id===META.ativa&&!S._ro?S:lerCarteira(c.id);const n=[...new Set(d.ops.map(o=>o.t))].length;
@@ -804,7 +807,8 @@ function iniciaNativo(){if(!NATIVO)return;
     if(UI.tab!=='inicio'){UI.tab='inicio';render();window.scrollTo(0,0);return;}HVN.App.minimizeApp();});
   HVN.App.addListener('appStateChange',s=>{if(!s.isActive){_bgDesde=Date.now();return;}
     if(_bgDesde&&Date.now()-_bgDesde>((C.seguranca&&C.seguranca.minutos)||1)*60e3)bloquear();else autoBackup();_bgDesde=0;});
-  if(!C.conta)telaLogin();else if(C.seguranca&&C.seguranca.ativo)bloquear();else autoBackup();}
+  if(!C.conta)telaLogin();else if(C.seguranca&&C.seguranca.ativo)bloquear();else autoBackup();
+  setTimeout(()=>pedirPermissaoNotificacoes(false),2500);}
 
 // ---------- seção em Configurações ----------
 function secaoContaHTML(){if(!NATIVO&&!WEB)return'';const d=C.drive||{},sg=C.seguranca||{};
@@ -872,6 +876,94 @@ function projecoes(reais){
   return out;
 }
 function porMes(E){const m={};for(const e of E){const k=e.pag.slice(0,7);(m[k]=m[k]||{recebido:0,provisionado:0,anunciado:0,projetado:0})[e.est]+=e.liq}return m}
+
+/* ===================== NOTIFICAÇÕES DE PROVENTOS (07h) ===================== */
+// Uma notificação local por dia de pagamento, às 07h, agrupando dividendos, JCP e
+// rendimentos confirmados (provisionados, anunciados ou manuais) de todas as carteiras.
+// Projetados ficam de fora: são previsão, não recebimento confirmado.
+const NOTIF_ID_BASE=700000000;
+const notifAtiva=()=>localStorage.getItem('hv_notif_prov')!=='0';
+function notifId(pag){const [a,m,d]=pag.split('-').map(Number);return NOTIF_ID_BASE+Math.floor(Date.UTC(a,m-1,d)/864e5)}
+function pagamentosParaNotificar(){
+  const original=S,porDia={};let privado=false;
+  try{
+    for(const c of META.carteiras){
+      S=c.id===META.ativa&&!original._ro?original:lerCarteira(c.id);
+      privado=privado||!!S.privado;POSC.clear();
+      for(const e of entradas()){
+        if(!e.pag||e.semData||e.pag<HOJE||e.liq<=0)continue;
+        if(!['provisionado','anunciado'].includes(e.est))continue;
+        if(!['dividendo','jcp','rendimento'].includes(e.tipo))continue;
+        const dia=porDia[e.pag]=porDia[e.pag]||{pag:e.pag,total:0,itens:{}};
+        const k=e.t+'|'+e.tipo,Item=dia.itens[k]=dia.itens[k]||{t:e.t,tipo:e.tipo,liq:0};
+        Item.liq+=e.liq;dia.total+=e.liq;
+      }
+    }
+  }finally{S=original;POSC.clear()}
+  const limite=somaDias(HOJE,180);
+  return {privado,dias:Object.values(porDia).filter(d=>d.pag<=limite).sort((a,b)=>a.pag<b.pag?-1:1).slice(0,60)
+    .map(d=>({pag:d.pag,total:d.total,itens:Object.values(d.itens).sort((a,b)=>b.liq-a.liq)}))};
+}
+let _notifRodando=false;
+async function agendarNotificacoesProventos(pedirPermissao){
+  const LN=window.HVN&&HVN.LocalNotifications;
+  if(!NATIVO||!LN||_notifRodando)return false;
+  _notifRodando=true;
+  try{
+    let perm=await LN.checkPermissions();
+    if(perm.display!=='granted'&&pedirPermissao)perm=await LN.requestPermissions();
+    const pendentes=((await LN.getPending()).notifications||[]).filter(n=>n.id>=NOTIF_ID_BASE&&n.id<NOTIF_ID_BASE+100000);
+    const cancelar=async lista=>{if(lista.length)await LN.cancel({notifications:lista.map(n=>({id:n.id}))})};
+    if(!notifAtiva()){await cancelar(pendentes);localStorage.removeItem('hv_notif_assinatura');return false}
+    if(perm.display!=='granted')return false;
+    const {privado,dias}=pagamentosParaNotificar(),agora=new Date(),lista=[];
+    let exato=false;
+    try{exato=(await LN.checkExactNotificationSetting()).exact_alarm==='granted'}catch(e){}
+    for(const d of dias){
+      const [a,m,dia]=d.pag.split('-').map(Number);
+      let quando=new Date(a,m-1,dia,7,0,0,0);
+      if(quando<=agora){if(d.pag!==HOJE)continue;quando=new Date(agora.getTime()+60e3)}
+      const nomes=d.itens.map(i=>i.t).join(', ');
+      const linhas=d.itens.map(i=>privado?`${i.t} · ${TIPO_LBL[i.tipo]}`:`${i.t} · ${TIPO_LBL[i.tipo]} · R$ ${nf2.format(i.liq)}`);
+      lista.push({id:notifId(d.pag),title:'🌾 Proventos hoje',channelId:'proventos',
+        body:privado?`Você tem recebimento hoje: ${nomes}.`:`Você recebe R$ ${nf2.format(d.total)} hoje: ${nomes}.`,
+        largeBody:linhas.join('\n'),schedule:{at:quando,allowWhileIdle:true},isExactNotification:exato,
+        extra:{tipo:'proventos',pag:d.pag}});
+    }
+    const assinatura=JSON.stringify([privado,exato,lista.map(n=>[n.id,n.title,n.body,n.largeBody,n.extra.pag===HOJE?'hoje':n.schedule.at.toISOString()])]);
+    if(assinatura===localStorage.getItem('hv_notif_assinatura'))return true;
+    await cancelar(pendentes);
+    if(lista.length){
+      try{await LN.createChannel({id:'proventos',name:'Proventos',description:'Aviso às 07h no dia do recebimento de dividendos, JCP e rendimentos',importance:4,visibility:0})}catch(e){}
+      await LN.schedule({notifications:lista});
+    }
+    localStorage.setItem('hv_notif_assinatura',assinatura);
+    return true;
+  }catch(e){console.log('HV_NOTIF',e);return false}
+  finally{_notifRodando=false}
+}
+async function pedirPermissaoNotificacoes(manual){
+  const LN=window.HVN&&HVN.LocalNotifications;
+  if(!NATIVO||!LN){if(manual)toast('Notificações só funcionam no app Android.');return false}
+  if(!manual&&localStorage.getItem('hv_notif_pedido')){agendarNotificacoesProventos();return false}
+  if(!manual&&(document.getElementById('hvPin')||document.getElementById('hvLogin'))){
+    setTimeout(()=>pedirPermissaoNotificacoes(false),3000);return false}
+  if(manual&&!notifAtiva()){toast('Ative a opção de notificações de proventos primeiro.');return false}
+  localStorage.setItem('hv_notif_pedido','1');
+  const ok=await agendarNotificacoesProventos(true);
+  if(manual)toast(ok?'Notificações de proventos ativadas para as 07h.':'Permissão de notificação não concedida. Ative nas configurações do Android.');
+  return ok;
+}
+async function testarNotificacaoProventos(){
+  const LN=window.HVN&&HVN.LocalNotifications;
+  if(!NATIVO||!LN){toast('Notificações só funcionam no app Android.');return}
+  let perm=await LN.checkPermissions();if(perm.display!=='granted')perm=await LN.requestPermissions();
+  if(perm.display!=='granted'){toast('Permissão de notificação não concedida. Ative nas configurações do Android.');return}
+  try{await LN.createChannel({id:'proventos',name:'Proventos',description:'Aviso às 07h no dia do recebimento de dividendos, JCP e rendimentos',importance:4,visibility:0})}catch(e){}
+  let exato=false;try{exato=(await LN.checkExactNotificationSetting()).exact_alarm==='granted'}catch(e){}
+  await LN.schedule({notifications:[{id:NOTIF_ID_BASE+999999,title:'🌾 Aportô',body:'Teste: é assim que o aviso de proventos vai chegar às 07h.',channelId:'proventos',schedule:{at:new Date(Date.now()+5e3),allowWhileIdle:true},isExactNotification:exato}]});
+  toast('Notificação de teste em 5 segundos.');
+}
 
 /* ===================== RENDER GERAL ===================== */
 const $=s=>document.querySelector(s);
@@ -2305,6 +2397,20 @@ function vConfig(){
   const fontes=[['Cotações',(S.cfg.brapiToken?'brapi, com reserva no Yahoo':'Yahoo Finance (sem token)'),hr(S.cfg.ultimaCotacao)],['Proventos anunciados e provisionados','Status Invest',hr(S.cfg.ultimosProventos)+((S.cfg.falhaProventos||[]).length?' · sem resposta: '+S.cfg.falhaProventos.slice(0,3).join(', '):'')],['Recebidos, operações e eventos','Extratos da B3 e notas que você importa','—']];
   on('#btnAtualizarTudo','click',()=>{atualizarCotacoes(true);buscarProventosOnline()});
   on('#btnVerAtual','click',()=>verificaAtualizacao(true));
+  on('#notifProv','change',async e=>{localStorage.setItem('hv_notif_prov',e.target.checked?'1':'0');
+    if(e.target.checked)await pedirPermissaoNotificacoes(true);else{await agendarNotificacoesProventos();toast('Notificações de proventos desativadas.')}render()});
+  on('#btnNotifPerm','click',async()=>{await pedirPermissaoNotificacoes(true);render()});
+  on('#btnNotifExato','click',async()=>{try{await HVN.LocalNotifications.changeExactNotificationSetting()}catch(e){}agendarNotificacoesProventos();render()});
+  on('#btnNotifTeste','click',()=>testarNotificacaoProventos());
+  setTimeout(async()=>{const el=document.getElementById('notifStatus');if(!el)return;
+    if(!NATIVO||!(window.HVN&&HVN.LocalNotifications)){el.textContent='Disponível no app Android.';return}
+    try{const p=await HVN.LocalNotifications.checkPermissions();
+      let ex='';try{ex=(await HVN.LocalNotifications.checkExactNotificationSetting()).exact_alarm}catch(e){}
+      el.textContent=p.display==='granted'
+        ?('Permissão concedida.'+(ex==='granted'?' Horário exato permitido.':' Sem horário exato, o Android pode atrasar alguns minutos.'))
+        :'Permissão ainda não concedida.';
+      const be=document.getElementById('btnNotifExato');if(be)be.style.display=ex==='granted'?'none':'';
+    }catch(e){el.textContent='Não consegui verificar a permissão.'}},0);
   on('[data-cfg]','change',e=>{const k=e.target.dataset.cfg;S.cfg[k]=e.target.type==='checkbox'?e.target.checked:parseBR(e.target.value);save();toast('Configuração salva. Valores recalculados.');render()});
   // o backup leva todas as carteiras; backups antigos (de uma carteira só) continuam sendo aceitos
   const textoBackup=()=>{if(!S._ro)save();const todas={};META.carteiras.forEach(c=>{todas[c.id]=lerCarteira(c.id)});return JSON.stringify({app:'Aportô',versao:2,gerado:new Date().toISOString(),meta:META,carteiras:todas,investidor:investidorBackup(),dados:S._ro?todas.principal:S})};
@@ -2331,6 +2437,10 @@ function vConfig(){
   <div class="grid2"><div><label class="f" for="c1">JCP a partir de 2026 (%)</label><input id="c1" data-cfg="jcp" inputmode="decimal" value="${nf2.format(S.cfg.jcp)}"></div><div><label class="f" for="c2">JCP antes de 2026 (%)</label><input id="c2" data-cfg="jcpAnt" inputmode="decimal" value="${nf2.format(S.cfg.jcpAnt)}"></div></div>
   <div class="grid2"><div><label class="f" for="c3">Dividendo: limite mensal por empresa (R$)</label><input id="c3" data-cfg="divLim" inputmode="decimal" value="${nf2.format(S.cfg.divLim)}"></div><div><label class="f" for="c4">Retenção acima do limite (%)</label><input id="c4" data-cfg="divAliq" inputmode="decimal" value="${nf2.format(S.cfg.divAliq)}"></div></div>
   <label class="row small" style="margin-top:12px;gap:8px"><input type="checkbox" data-cfg="projecao" ${S.cfg.projecao?'checked':''} style="width:auto"> Mostrar proventos projetados</label></div>
+  <div class="panel"><h3>🔔 Notificações de proventos</h3>
+  <label class="row between small" style="margin:6px 0"><span>Avisar às 07h no dia do recebimento<br><span class="muted">Uma notificação por dia, agrupando dividendos, JCP e rendimentos confirmados de todas as carteiras. Projetados não entram.</span></span><input type="checkbox" id="notifProv" style="width:auto" ${notifAtiva()?'checked':''}></label>
+  <p class="small muted" id="notifStatus" style="margin:6px 0">Verificando permissão…</p>
+  <div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn sec" id="btnNotifPerm">Permitir notificações</button><button class="btn sec" id="btnNotifExato">Permitir horário exato</button><button class="btn sec" id="btnNotifTeste">Enviar teste</button></div></div>
   <div class="panel"><h3>Fontes de dados</h3>${fontes.map(f=>`<div class="row between small" style="padding:7px 0;border-top:1px solid var(--line);gap:10px"><div><b>${f[0]}</b><br><span class="muted">${f[1]}</span></div><div class="right muted">${esc(f[2])}</div></div>`).join('')}
   <p class="small muted">O app atualiza cotações e proventos sozinho ao abrir (no máximo a cada 6 horas). O que você lançou ou importou nunca é sobrescrito.</p>
   <button class="btn sec" id="btnAtualizarTudo">Atualizar agora</button></div>
