@@ -8,11 +8,11 @@
     android:viewportWidth="1024"
     android:viewportHeight="1024">
     <group
-        android:pivotX="499"
+        android:pivotX="502"
         android:pivotY="512"
-        android:scaleX="0.68"
-        android:scaleY="0.68"
-        android:translateX="13">
+        android:scaleX="1.55"
+        android:scaleY="1.55"
+        android:translateX="10">
         <path
             android:fillColor="#FFFFFF"
             android:fillType="evenOdd"
