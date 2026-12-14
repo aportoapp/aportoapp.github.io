@@ -1,6 +1,16 @@
 // Biblioteca Android só de recursos: leva o drawable ic_stat_aporto
 // (silhueta da logo) para dentro do APK, para ser o ícone pequeno das
 // notificações locais. Sem código Java/Kotlin.
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.0'
+    }
+}
+
 apply plugin: 'com.android.library'
 
 android {
@@ -24,4 +34,12 @@ android {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
+    publishing {
+        singleVariant("release")
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
 }
