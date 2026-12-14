@@ -79,7 +79,7 @@ h3{font-size:16px;margin:0 0 6px}
 .updbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#2F6B50;color:#F2F6EF;font-size:14px;max-width:520px;margin:0 auto}
 .pilula{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin:0 0 10px;font:inherit;font-size:13.5px;color:var(--ink);cursor:pointer;text-align:left}
 .divcls{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.divcls button{border:1px solid rgba(242,246,239,.35);background:none;color:var(--field-ink);border-radius:99px;padding:5px 13px;font:600 13px inherit;cursor:pointer;opacity:.9}.divcls button[aria-pressed=true]{background:var(--field-ink);color:var(--field);border-color:var(--field-ink);opacity:1}
-.divsplit{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.divsplit button{background:rgba(242,246,239,.12);border:0;color:var(--field-ink);border-radius:8px;padding:4px 9px;font:500 12.5px inherit;cursor:pointer}.divsplit b{font-weight:700;margin-left:3px}
+.divsplit{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-top:8px}.divsplit button{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;background:rgba(242,246,239,.12);border:0;color:var(--field-ink);border-radius:8px;padding:6px 2px;font:500 11px inherit;cursor:pointer}.divsplit button span{opacity:.85;white-space:nowrap}.divsplit b{font-weight:700;font-size:clamp(12px,3.8vw,14px);white-space:nowrap;letter-spacing:-.2px}
 .heroGrid{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-top:8px}
 .heroGrid .hp{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .heroGrid b{font-weight:600;margin-left:3px}
@@ -1086,7 +1086,7 @@ function vInicio(){
     <div class="lbl">${dcl!=='todos'?dcN[dcl]+' · ':''}${mLbl(sel)}/${sel.slice(2,4)}${sel===cur?' · mês atual':sel<cur?' · já passou':''}</div>
     <div class="big num">${brl(v('recebido')+v('provisionado')+v('anunciado')+v('projetado'))}</div>
     ${(()=>{const P=[['recebido','Recebido','#E9C85A'],['provisionado','Provisionado','#F4E2A0'],['anunciado','Anunciado','rgba(242,246,239,.55)'],['projetado','Projetado','rgba(242,246,239,.22)']].filter(x=>v(x[0])>0.005);return P.length?`<div class="heroGrid">${P.map(x=>`<span class="hp"><i class="dot" style="background:${x[2]}"></i>${x[1]} <b class="num">${brl(v(x[0]))}</b></span>`).join('')}</div>`:`<div class="sub">Nenhum provento neste mês.</div>`})()}
-    ${dcl==='todos'?(()=>{const b={};E.filter(e=>e.pag.slice(0,7)===sel).forEach(e=>{b[e.c]=(b[e.c]||0)+e.liq});const ks=DC.filter(k=>b[k]>0.005);return ks.length>1||(ks.length===1&&ks[0]==='ext')?`<div class="divsplit">${ks.map(k=>`<button data-divcls="${k}">${dcN[k]} <b class="num">${brl(b[k])}</b></button>`).join('')}</div>`:''})():''}
+    ${dcl==='todos'?(()=>{const b={};E.filter(e=>e.pag.slice(0,7)===sel).forEach(e=>{b[e.c]=(b[e.c]||0)+e.liq});const ks=DC.filter(k=>b[k]>0.005);return ks.length>1||(ks.length===1&&ks[0]==='ext')?`<div class="divsplit">${ks.map(k=>`<button data-divcls="${k}"><span>${dcN[k]}</span><b class="num">${brl(b[k])}</b></button>`).join('')}</div>`:''})():''}
     ${dcl==='ext'?`<div class="sub" style="margin-top:6px">Dividendos dos EUA já sem os 30% retidos lá, em reais pelo dólar do dia. Data de pagamento estimada.</div>`:''}
     <button class="btn ghost" id="verMesLista" style="color:var(--field-ink);padding:6px 0;opacity:.9">Ver os pagamentos de ${mLbl(sel)} ›</button>
     <div class="stalks">${stalks}</div>
