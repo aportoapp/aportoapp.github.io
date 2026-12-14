@@ -7,7 +7,7 @@
     "CapacitorHttp": { "enabled": true },
     "CapacitorUpdater": { "autoUpdate": false, "statsUrl": "", "resetWhenUpdate": true, "appReadyTimeout": 15000, "autoDeleteFailed": true, "autoDeletePrevious": true },
     "SplashScreen": { "launchShowDuration": 0 },
-    "LocalNotifications": { "iconColor": "#1E4B2C" }
+    "LocalNotifications": { "smallIcon": "ic_stat_aporto", "iconColor": "#1E4B2C" }
   },
   "loggingBehavior": "production"
 }

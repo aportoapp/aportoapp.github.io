@@ -1,0 +1,27 @@
+// Biblioteca Android só de recursos: leva o drawable ic_stat_aporto
+// (silhueta da logo) para dentro do APK, para ser o ícone pequeno das
+// notificações locais. Sem código Java/Kotlin.
+apply plugin: 'com.android.library'
+
+android {
+    namespace = "br.com.jhoon.aporto.notificon"
+    compileSdk = project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 36
+    defaultConfig {
+        minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 24
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 36
+        versionCode 1
+        versionName "1.0"
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    lintOptions {
+        abortOnError = false
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}

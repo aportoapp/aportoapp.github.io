@@ -925,7 +925,7 @@ async function agendarNotificacoesProventos(pedirPermissao){
       if(quando<=agora){if(d.pag!==HOJE)continue;quando=new Date(agora.getTime()+60e3)}
       const nomes=d.itens.map(i=>i.t).join(', ');
       const linhas=d.itens.map(i=>privado?`${i.t} · ${TIPO_LBL[i.tipo]}`:`${i.t} · ${TIPO_LBL[i.tipo]} · R$ ${nf2.format(i.liq)}`);
-      lista.push({id:notifId(d.pag),title:'🌾 Proventos hoje',channelId:'proventos',
+      lista.push({id:notifId(d.pag),title:'🤑 Proventos hoje',smallIcon:'ic_stat_aporto',channelId:'proventos',
         body:privado?`Você tem recebimento hoje: ${nomes}.`:`Você recebe R$ ${nf2.format(d.total)} hoje: ${nomes}.`,
         largeBody:linhas.join('\n'),schedule:{at:quando,allowWhileIdle:true},isExactNotification:exato,
         extra:{tipo:'proventos',pag:d.pag}});
@@ -961,7 +961,7 @@ async function testarNotificacaoProventos(){
   if(perm.display!=='granted'){toast('Permissão de notificação não concedida. Ative nas configurações do Android.');return}
   try{await LN.createChannel({id:'proventos',name:'Proventos',description:'Aviso às 07h no dia do recebimento de dividendos, JCP e rendimentos',importance:4,visibility:0})}catch(e){}
   let exato=false;try{exato=(await LN.checkExactNotificationSetting()).exact_alarm==='granted'}catch(e){}
-  await LN.schedule({notifications:[{id:NOTIF_ID_BASE+999999,title:'🌾 Aportô',body:'Teste: é assim que o aviso de proventos vai chegar às 07h.',channelId:'proventos',schedule:{at:new Date(Date.now()+5e3),allowWhileIdle:true},isExactNotification:exato}]});
+  await LN.schedule({notifications:[{id:NOTIF_ID_BASE+999999,title:'🤑 Aportô',body:'Teste: é assim que o aviso de proventos vai chegar às 07h.',smallIcon:'ic_stat_aporto',channelId:'proventos',schedule:{at:new Date(Date.now()+5e3),allowWhileIdle:true},isExactNotification:exato}]});
   toast('Notificação de teste em 5 segundos.');
 }
 
