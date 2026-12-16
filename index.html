@@ -2050,7 +2050,7 @@ const B3 = (()=>{
   }
   const TIPO_PROV={'rendimento':'rendimento','dividendo':'dividendo','juros sobre capital proprio':'jcp','amortizacao':'amortizacao'};
   function movimentacao(objs){
-    const R={provs:[],eventos:[],transf:[],resgates:[],leiloes:[],atualizacoes:[],ignorados:{},nomes:{},tipos:{},apelidos:{}};
+    const R={provs:[],eventos:[],transf:[],resgates:[],leiloes:[],atualizacoes:[],incorp:[],ignorados:{},nomes:{},tipos:{},apelidos:{}};
     const ign=k=>R.ignorados[k]=(R.ignorados[k]||0)+1;
     const subs=[];
     const lin=objs.map(o=>{
@@ -2073,18 +2073,36 @@ const B3 = (()=>{
       if(x.m==='fracao em ativos'){R.eventos.push({key:'fr|'+x.d+'|'+x.t+'|'+x.q,t:x.t,tipo:'fracao',dataEx:x.d,q:x.q,valor:0,desc:`Fração de ${fmtQ(x.q)} enviada a leilão`});continue}
       if(x.m==='leilao de fracao'){R.leiloes.push({d:x.d,t:x.t,q:x.q,v:x.v||0});continue}
       if(x.m==='cisao'&&credito){R.eventos.push({key:'ci|'+x.d+'|'+x.t+'|'+x.q,t:x.t,tipo:'cisao_qtd',dataEx:x.d,q:x.q,custo:null,desc:`Cisão: ${fmtQ(x.q)} recebidas`});continue}
+      if(/incorporacao|conversao/.test(x.m)){R.incorp.push({d:x.d,t:x.t,q:x.q,credito,v:x.v});continue}
       if(x.m==='resgate'&&credito){R.resgates.push({key:'rs|'+x.d+'|'+x.t+'|'+x.q,d:x.d,t:x.t,q:x.q,p:x.p,v:x.v});continue}
       if(x.m==='direitos de subscricao - exercido'||x.m==='direito sobras de subscricao - exercido'){subs.push({base:x.t.slice(0,4),d:x.d,q:x.q,preco:x.p??(x.v&&x.q?x.v/x.q:null),usado:false,direito:x.t});continue}
       if(x.m==='atualizacao'){
         const s=subs.find(s=>!s.usado&&s.base===x.t.slice(0,4)&&s.q===x.q&&s.d<=x.d);
         if(s){s.usado=true;R.eventos.push({key:'su|'+x.d+'|'+x.t+'|'+x.q,t:x.t,tipo:'subscricao',dataEx:x.d,q:x.q,preco:s.preco,desc:`Subscrição exercida: ${fmtQ(x.q)} cotas${s.preco?` a R$ ${fmt(s.preco)}`:''}`})}
-        else{R.atualizacoes.push({key:'at|'+x.d+'|'+x.t+'|'+x.q,d:x.d,t:x.t,q:x.q});ign('Atualizações de posição (usadas só na conferência)')}
+        else{R.atualizacoes.push({key:'at|'+x.d+'|'+x.t+'|'+x.q,d:x.d,t:x.t,q:x.q,credito});ign('Atualizações de posição (usadas só na conferência)')}
         continue}
       if(/subscricao|direito|cessao|recibo/.test(x.m)){ign('Direitos e recibos de subscrição (não exercidos ou intermediários)');continue}
       ign(x.mov||'Outros');
     }
     // casa leilões com as frações
     for(const l of R.leiloes){const f=R.eventos.find(e=>e.tipo==='fracao'&&e.t===l.t&&!e.valor&&(Math.abs(e.q-l.q)<1e-6||!e.q||!l.q)&&e.dataEx<=l.d);if(f){f.valor=l.v;if(!f.q&&l.v&&l.p)f.desc=`Fração de ${fmtQ(Math.round(l.v/l.p*100)/100)} enviada a leilão`;f.desc+=`, vendida por R$ ${fmt(l.v)}`}}
+    // incorporação/conversão de fundo: a B3 lança a saída do fundo antigo (resgate ou
+    // "Incorporação"/"Conversão") e a entrada das cotas novas (crédito ou "Atualização")
+    // em datas iguais ou próximas. Casa os pares únicos e vira um evento só, que transfere
+    // o custo inteiro para o ativo novo sem apagar o histórico do antigo. Par ambíguo
+    // (mais de um candidato) fica como está, para a Conferência resolver com o usuário.
+    const dias=(a,b)=>Math.abs((new Date(a+'T12:00:00')-new Date(b+'T12:00:00'))/864e5);
+    const saidas=[...R.incorp.filter(x=>!x.credito).map(x=>({d:x.d,t:x.t,q:x.q,ref:x})),...R.resgates.map(x=>({d:x.d,t:x.t,q:x.q,ref:x,resgate:true}))];
+    const entradasInc=[...R.incorp.filter(x=>x.credito).map(x=>({d:x.d,t:x.t,q:x.q,ref:x})),...R.atualizacoes.filter(x=>x.credito).map(x=>({d:x.d,t:x.t,q:x.q,ref:x,atu:true}))];
+    for(const s of saidas){
+      const cand=entradasInc.filter(e=>!e.usado&&e.t!==s.t&&dias(e.d,s.d)<=10);
+      if(cand.length!==1)continue;
+      const e=cand[0];e.usado=true;
+      R.eventos.push({key:'inc|'+s.d+'|'+s.t+'|'+e.t+'|'+e.q,t:s.t,para:e.t,tipo:'incorporacao',dataEx:s.d>e.d?s.d:e.d,qPara:e.q,caixa:0,
+        desc:`${s.t} incorporado em ${e.t}: ${fmtQ(s.q)} cotas viraram ${fmtQ(e.q)} cotas de ${e.t}, com o custo transferido`});
+      if(s.resgate)R.resgates=R.resgates.filter(r=>r!==s.ref);
+      if(e.atu)R.atualizacoes=R.atualizacoes.filter(a=>a!==e.ref);
+    }
     R.subsSemConversao=subs.filter(s=>!s.usado);
     return R;
   }
@@ -2137,7 +2155,7 @@ function vPreviaB3(){
   const nv=P.novos; const totProv=nv.provs.reduce((s,p)=>s+p.liq,0);
   const ign=Object.entries(P.M.ignorados);
   const porTipo={};nv.eventos.forEach(e=>porTipo[e.tipo]=(porTipo[e.tipo]||0)+1);
-  const nomeEv={bonif_qtd:'bonificações',desdobro_qtd:'desdobramentos',grupamento_qtd:'grupamentos',subscricao:'subscrições exercidas',fracao:'frações para leilão',cisao_qtd:'cisões',resgate:'resgates',amortizacao:'amortizações'};
+  const nomeEv={bonif_qtd:'bonificações',desdobro_qtd:'desdobramentos',grupamento_qtd:'grupamentos',subscricao:'subscrições exercidas',fracao:'frações para leilão',cisao_qtd:'cisões',resgate:'resgates',amortizacao:'amortizações',incorporacao:'incorporações'};
   const nada=!nv.ops.length&&!nv.provs.length&&!nv.eventos.length&&!nv.transf.length&&!P.PP.length;
   on('#btnImportarB3','click',gravarB3); on('#btnCancelarB3','click',()=>{UI.b3=null;render()});
   return `<h2>Extratos da B3</h2>
