@@ -1124,7 +1124,8 @@ function vInicio(){
 }
 function itemProv(e){
   if(e.c==='ext')return `<div class="item">${logo(e.t,'sm')}<div class="flex1"><div class="row" style="gap:8px"><span class="tk">${e.t}</span><span class="badge ${EST_CLS[e.est]}">${EST_LBL[e.est]}</span><span class="badge">Exterior</span></div>
-  <div class="small muted">Dividendo · ${qtd(+e.q.toFixed(4))} × US$ ${nf2.format(e.v)} · paga ${dt(e.pag)} (estimado) · IR 30% nos EUA</div></div>
+  <div class="small muted">Dividendo · ${qtd(+e.q.toFixed(4))} × US$ ${nf2.format(e.v)} · paga ${dt(e.pag)} (estimado)</div>
+  <div class="small muted num">bruto ${usdF(e.usd)} − IR ${usdF(e.usd-usdLiqDe(e))} = líquido ${usdF(usdLiqDe(e))}</div></div>
   <div class="right num"><b>${brl(e.liq)}</b><div class="small muted">${usdF(usdLiqDe(e))}</div></div></div>`;
   return `<div class="item">${logo(e.t,'sm')}<div class="flex1"><div class="row" style="gap:8px"><span class="tk">${e.t}</span><span class="badge ${EST_CLS[e.est]}">${EST_LBL[e.est]}</span></div>
   <div class="small muted">${TIPO_LBL[e.tipo]} · ${qtd(e.q)} × R$ ${nf2.format(e.v).replace(/,(\d\d)$/,',$1')}${e.v<0.1?'':''} · ${e.semData?'pagamento a definir':'paga '+dt(e.pag)}${e.ir?` · IR ${brl(e.ir)}`:''}${e.lucro2025?' · lucro 2025 isento':''}</div></div>
