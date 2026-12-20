@@ -379,6 +379,8 @@ const UI = {tab:'carteira',sub:{proventos:'receber',carteira:'todos',lancar:'imp
 /* ===================== FORMATAÇÃO ===================== */
 const nf2=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const brl=v=>S.privado?'R$ ••••':'R$ '+nf2.format(v||0);
+const usdF=v=>S.privado?'US$ ••••':'US$ '+nf2.format(v||0);
+const usdLiqDe=e=>e.usdLiq!=null?e.usdLiq:(e.usd||0)*(1-((S.cfg&&S.cfg.irExt!=null?S.cfg.irExt:30)/100));
 const pct=v=>S.privado?'••%':nf2.format(v||0)+'%';
 const qtd=v=>S.privado?'••':new Intl.NumberFormat('pt-BR').format(v);
 const dt=d=>d?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):'';
@@ -1073,9 +1075,9 @@ function vInicio(){
     const seg=['recebido','provisionado','anunciado','projetado'].map(s=>`<i style="height:${(m[s]||0)/max*100}%;background:${s==='recebido'?'#E9C85A':s==='provisionado'?'#F4E2A0':s==='anunciado'?'rgba(242,246,239,.55)':'rgba(242,246,239,.22)'}"></i>`).join('');
     const tot=Object.values(m).reduce((a,b)=>a+b,0);
     return `<button class="stalk ${k===sel?'cur':''}" data-mes="${k}" aria-pressed="${k===sel}" aria-label="${mLbl(k)}: ${brl(tot)}"><div class="b" style="height:${Math.max(3,tot/max*100)}%">${seg}</div><span class="m">${mLbl(k)}</span></button>`}).join('');
-  const prox30=EL.filter(e=>e.est!=='projetado'&&e.est!=='recebido').slice(0,6);
+  const prox30=E.filter(e=>e.est!=='projetado'&&e.est!=='recebido'&&e.pag>=HOJE).slice(0,6);
   const pend=eventosVisiveis().filter(e=>e.status==='pendente');
-  const datasCom=EL.filter(e=>e.est==='anunciado').sort((a,b)=>a.com<b.com?-1:1);
+  const datasCom=E.filter(e=>e.est==='anunciado'&&e.com>=HOJE).sort((a,b)=>a.com<b.com?-1:1);
   on('.stalk','click',e=>{UI.mesHero=e.currentTarget.dataset.mes;render()});
   on('#verMesLista','click',()=>{UI.tab='proventos';UI.sub.proventos='calendario';UI.mesSel=sel;render();window.scrollTo(0,0)});
   on('#irEventos','click',()=>{UI.tab='mais';UI.sub.mais='eventos';render()});
@@ -1085,8 +1087,9 @@ function vInicio(){
     <div class="divcls" role="group" aria-label="Tipo de investimento">${[['todos','Todos'],...DC.filter(k=>EALL.some(e=>e.c===k)).map(k=>[k,dcN[k]])].map(([k,n])=>`<button data-divcls="${k}" aria-pressed="${dcl===k}">${n}</button>`).join('')}</div>
     <div class="lbl">${dcl!=='todos'?dcN[dcl]+' · ':''}${mLbl(sel)}/${sel.slice(2,4)}${sel===cur?' · mês atual':sel<cur?' · já passou':''}</div>
     <div class="big num">${brl(v('recebido')+v('provisionado')+v('anunciado')+v('projetado'))}</div>
-    ${(()=>{const P=[['recebido','Recebido','#E9C85A'],['provisionado','Provisionado','#F4E2A0'],['anunciado','Anunciado','rgba(242,246,239,.55)'],['projetado','Projetado','rgba(242,246,239,.22)']].filter(x=>v(x[0])>0.005);return P.length?`<div class="heroGrid">${P.map(x=>`<span class="hp"><i class="dot" style="background:${x[2]}"></i>${x[1]} <b class="num">${brl(v(x[0]))}</b></span>`).join('')}</div>`:`<div class="sub">Nenhum provento neste mês.</div>`})()}
-    ${dcl==='todos'?(()=>{const b={};E.filter(e=>e.pag.slice(0,7)===sel).forEach(e=>{b[e.c]=(b[e.c]||0)+e.liq});const ks=DC.filter(k=>b[k]>0.005);return ks.length>1||(ks.length===1&&ks[0]==='ext')?`<div class="divsplit">${ks.map(k=>`<button data-divcls="${k}"><span>${dcN[k]}</span><b class="num">${brl(b[k])}</b></button>`).join('')}</div>`:''})():''}
+    ${dcl==='ext'?`<div class="sub num" style="font-weight:600">${usdF(E.filter(e=>e.pag.slice(0,7)===sel).reduce((s,e)=>s+usdLiqDe(e),0))} líquidos</div>`:''}
+    ${(()=>{const P=[['recebido','Recebido','#E9C85A'],['provisionado','Provisionado','#F4E2A0'],['anunciado','Anunciado','rgba(242,246,239,.55)'],['projetado','Projetado','rgba(242,246,239,.22)']].filter(x=>v(x[0])>0.005);return P.length?`<div class="heroGrid">${P.map(x=>`<span class="hp"><i class="dot" style="background:${x[2]}"></i>${x[1]} <b class="num">${brl(v(x[0]))}</b>${dcl==='ext'?` <span class="num" style="opacity:.85">(${usdF(E.filter(e=>e.pag.slice(0,7)===sel&&e.est===x[0]).reduce((s,e)=>s+usdLiqDe(e),0))})</span>`:''}</span>`).join('')}</div>`:`<div class="sub">Nenhum provento neste mês.</div>`})()}
+    ${dcl==='todos'?(()=>{const b={};E.filter(e=>e.pag.slice(0,7)===sel).forEach(e=>{b[e.c]=(b[e.c]||0)+e.liq});const ks=DC.filter(k=>b[k]>0.005);const bu=E.filter(e=>e.c==='ext'&&e.pag.slice(0,7)===sel).reduce((s,e)=>s+usdLiqDe(e),0);return ks.length>1||(ks.length===1&&ks[0]==='ext')?`<div class="divsplit">${ks.map(k=>`<button data-divcls="${k}"><span>${dcN[k]}</span><b class="num">${brl(b[k])}</b>${k==='ext'?`<span class="num">${usdF(bu)}</span>`:''}</button>`).join('')}</div>`:''})():''}
     ${dcl==='ext'?`<div class="sub" style="margin-top:6px">Dividendos dos EUA já sem os 30% retidos lá, em reais pelo dólar do dia. Data de pagamento estimada.</div>`:''}
     <button class="btn ghost" id="verMesLista" style="color:var(--field-ink);padding:6px 0;opacity:.9">Ver os pagamentos de ${mLbl(sel)} ›</button>
     <div class="stalks">${stalks}</div>
@@ -1101,13 +1104,14 @@ function vInicio(){
   <div class="grid2" style="margin-top:12px">
     <div class="panel kpi"><div class="l">A receber (provisionado)</div><div class="v num">${brl(provTotal)}</div>
       <select id="selProv" class="kpisel" aria-label="Período do provisionado">${Object.entries(HOR).map(([k,l])=>`<option value="${k}" ${k===ph?'selected':''}>${l}</option>`).join('')}</select>
-      <div class="l small">${provL.length} pagamento${provL.length===1?'':'s'}</div></div>
+      <div class="l small">${provL.length} pagamento${provL.length===1?'':'s'}${dcl==='ext'?' · anunciado '+usdF(E.filter(e=>e.est==='anunciado').reduce((s,e)=>s+usdLiqDe(e),0)):''}</div></div>
     <div class="panel kpi"><div class="l">Recebido</div><div class="v num">${brl(recAno)}</div>
       <select id="selRec" class="kpisel" aria-label="Período do recebido">${Object.entries(PER).map(([k,l])=>`<option value="${k}" ${k===pr?'selected':''}>${l}</option>`).join('')}</select>
+      ${dcl==='ext'?`<div class="l small num">${usdF(E.filter(e=>e.est==='recebido'&&e.pag>=rIni&&e.pag<=rFim).reduce((s,e)=>s+usdLiqDe(e),0))}</div>`:''}
       ${pr==='pers'?`<div class="row" style="gap:6px;margin-top:6px"><input type="date" id="kIni" value="${rIni}" aria-label="De" style="padding:6px"><input type="date" id="kFim" value="${rFim}" aria-label="Até" style="padding:6px"></div>`:`<div class="l small">${pr==='tudo'?'desde '+dt(((S.provB3||[]).map(p=>p.pag).sort()[0])||HOJE):dt(rIni)+' a '+dt(rFim)}</div>`}</div>
   </div>
   <div class="panel" style="margin-top:10px">
-    <div class="row between"><div><div class="muted small">Renda média mensal (12 meses)${dcl!=='todos'?' · '+dcN[dcl]:''}</div><div class="kpi"><span class="v num">${brl(media)}</span></div></div><div class="right small muted">Meta<br><b class="num" style="color:var(--ink)">${brl(S.cfg.meta)}</b></div></div>
+    <div class="row between"><div><div class="muted small">Renda média mensal (12 meses)${dcl!=='todos'?' · '+dcN[dcl]:''}</div><div class="kpi"><span class="v num">${brl(media)}</span>${dcl==='ext'?`<div class="l small num">${usdF(E.filter(e=>e.est==='recebido'&&e.pag.slice(0,7)>=ini12).reduce((s,e)=>s+usdLiqDe(e),0)/12)} por mês</div>`:''}</div></div><div class="right small muted">Meta<br><b class="num" style="color:var(--ink)">${brl(S.cfg.meta)}</b></div></div>
     <div class="meta-bar" role="progressbar" aria-valuenow="${metaPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${metaPct}%"></i></div>
     <div class="small muted" style="margin-top:6px">${metaPct.toFixed(0)}% da meta</div>
   </div>
@@ -1116,9 +1120,12 @@ function vInicio(){
   ${false?`<div class="alert info small" style="margin-bottom:10px">Para ver os pagamentos já anunciados, importe o extrato <b>Proventos › Provisionados</b> da Área do Investidor da B3 (Excel), em Lançar › Importar.${S.cfg.provProvData?'':''}</div>`:(S.cfg.provProvData?`<p class="small muted" style="margin:-4px 2px 8px">Provisionados importados da B3 em ${dt(S.cfg.provProvData)}.</p>`:'')}
   <div class="list">${prox30.map(itemProv).join('')||'<div class="item muted">Nenhum pagamento confirmado.</div>'}</div>
   <h2>Datas com chegando</h2>
-  <div class="list">${datasCom.map(e=>`<div class="item">${logo(e.t,'sm')}<div class="flex1"><div class="tk">${e.t}</div><div class="small muted">${TIPO_LBL[e.tipo]} · compre até ${dt(e.com)} para receber</div></div><div class="right"><div class="num">${brl(e.liq)}</div><div class="small muted">${qtd(e.q)} cotas</div></div></div>`).join('')||'<div class="item muted">Nenhuma data com anunciada.</div>'}</div>`;
+  <div class="list">${datasCom.map(e=>`<div class="item">${logo(e.t,'sm')}<div class="flex1"><div class="tk">${e.t}</div><div class="small muted">${TIPO_LBL[e.tipo]} · compre até ${dt(e.com)} para receber</div></div><div class="right"><div class="num">${brl(e.liq)}</div>${e.c==='ext'?`<div class="small muted num">${usdF(usdLiqDe(e))}</div>`:''}<div class="small muted">${qtd(+e.q.toFixed(4))} cotas</div></div></div>`).join('')||'<div class="item muted">Nenhuma data com anunciada.</div>'}</div>`;
 }
 function itemProv(e){
+  if(e.c==='ext')return `<div class="item">${logo(e.t,'sm')}<div class="flex1"><div class="row" style="gap:8px"><span class="tk">${e.t}</span><span class="badge ${EST_CLS[e.est]}">${EST_LBL[e.est]}</span><span class="badge">Exterior</span></div>
+  <div class="small muted">Dividendo · ${qtd(+e.q.toFixed(4))} × US$ ${nf2.format(e.v)} · paga ${dt(e.pag)} (estimado) · IR 30% nos EUA</div></div>
+  <div class="right num"><b>${brl(e.liq)}</b><div class="small muted">${usdF(usdLiqDe(e))}</div></div></div>`;
   return `<div class="item">${logo(e.t,'sm')}<div class="flex1"><div class="row" style="gap:8px"><span class="tk">${e.t}</span><span class="badge ${EST_CLS[e.est]}">${EST_LBL[e.est]}</span></div>
   <div class="small muted">${TIPO_LBL[e.tipo]} · ${qtd(e.q)} × R$ ${nf2.format(e.v).replace(/,(\d\d)$/,',$1')}${e.v<0.1?'':''} · ${e.semData?'pagamento a definir':'paga '+dt(e.pag)}${e.ir?` · IR ${brl(e.ir)}`:''}${e.lucro2025?' · lucro 2025 isento':''}</div></div>
   <div class="right num"><b>${brl(e.liq)}</b></div></div>`;
@@ -1366,7 +1373,7 @@ async function atualizarProvExt(forcar){if(!extLista().length||window._provExtRo
 function extQtdEm(t,d){let q=0;for(const o of extLista())if(o.t===t&&o.d<d)q+=o.tipo==='C'?o.q:-o.q;return q}
 function extProventos(){const P=S.extProv||{};const ir=((S.cfg&&S.cfg.irExt!=null)?S.cfg.irExt:30)/100;const out=[];
   for(const t in P){if(t==='_at'||!Array.isArray(P[t]))continue;for(const x of P[t]){const q=extQtdEm(t,x.ex);if(q<=1e-6)continue;const pag=somaDias(x.ex,EXT_PAG[t]??7);const usd=q*x.v;const bruto=usd*(dolarEm(pag)||0);
-    out.push({t,c:'ext',tipo:'dividendo',ex:x.ex,com:x.ex,pag,q,v:x.v,usd,bruto,ir:bruto*ir,liq:bruto*(1-ir),est:pag<=HOJE?'recebido':'anunciado'})}}
+    out.push({t,c:'ext',tipo:'dividendo',ex:x.ex,com:x.ex,pag,q,v:x.v,usd,usdLiq:usd*(1-ir),bruto,ir:bruto*ir,liq:bruto*(1-ir),est:pag<=HOJE?'recebido':'anunciado'})}}
   return out.sort((a,b)=>a.pag<b.pag?-1:1)}
 async function atualizarExterior(manual){atualizarProvExt(manual);const ts=[...new Set(extLista().map(o=>o.t))];S.cotExt=S.cotExt||{};let ok=0;for(const t of ts){try{S.cotExt[t]=await cotacaoUS(t);ok++}catch(e){}}if(ok)save();if(manual)toast(ok?`Cotações do exterior atualizadas (${ok})`:'Não consegui buscar as cotações do exterior agora');if(UI.tab==='carteira')render()}
 function extPosicoes(){const P={};for(const o of extLista().slice().sort((a,b)=>a.d<b.d?-1:1)){const p=P[o.t]=P[o.t]||{t:o.t,q:0,custo:0,custoBRL:0,res:0};if(o.tipo==='C'){p.q+=o.q;p.custo+=o.q*o.p+(o.c||0);p.custoBRL+=(o.q*o.p+(o.c||0))*(dolarEm(o.d)||0)}else{const pm=p.q?p.custo/p.q:0,pmB=p.q?p.custoBRL/p.q:0;p.res+=o.q*(o.p-pm)-(o.c||0);p.custo-=pm*o.q;p.custoBRL-=pmB*o.q;p.q-=o.q}}
@@ -1540,15 +1547,15 @@ function vCarteiraNova(){UI.sub.carteira=UI.sub.carteira||'todos';const f=UI.sub
   return `<div class="nc">
   <div class="nc-cats" role="group" aria-label="Categoria">${[['todos','Todos'],['acao','Ações'],['fii','FIIs'],['rf','Renda fixa'],['ext','Exterior']].map(([k,n])=>`<button data-nccat="${k}" aria-pressed="${(f||'todos')===k}">${n}</button>`).join('')}</div>
   <section class="nc-hero"><div class="small muted">${f?`${NC_CLS[f].n} · ${L.length} ${f==='rf'?'bancos':'ativos'} · ${pct(total?v/total*100:0)} da carteira`:'Patrimônio total'}</div>
-   <div class="nc-big num">${brl(v)}</div>
+   <div class="nc-big num">${brl(v)}</div>${f==='ext'?`<div class="small num" style="font-weight:600">${usdF(extTotais().v)} · dólar PTAX R$ ${nf2.format(dolarHoje()||0)}</div>`:''}
    ${!f?`<div class="nc-chg small"><span style="color:${cor(total-ap+provTot)};font-weight:600">${sn(total-ap+provTot)}${brl(Math.abs(total-ap+provTot))} de lucro somando ${brl(provTot)} em proventos</span></div>${ncGrafico(total,ap)}`:''}</section>
-  <div class="nc-trio"><div><small>Investido</small><b class="num">${brl(ap)}</b></div>
-   <div><small>Resultado</small><b class="num" style="color:${cor(res)}">${sn(res)}${brl(Math.abs(res))}</b><small class="num" style="color:${cor(res)}">${ap?sn(res)+pct(Math.abs(res/ap*100)):'—'}</small></div>
+  <div class="nc-trio"><div><small>Investido</small><b class="num">${brl(ap)}</b>${f==='ext'?`<small class="num">${usdF(extTotais().c)}</small>`:''}</div>
+   <div><small>Resultado</small><b class="num" style="color:${cor(res)}">${sn(res)}${brl(Math.abs(res))}</b>${f==='ext'?`<small class="num" style="color:${cor(res)}">${sn(extTotais().v-extTotais().c)}${usdF(Math.abs(extTotais().v-extTotais().c))}</small>`:''}<small class="num" style="color:${cor(res)}">${ap?sn(res)+pct(Math.abs(res/ap*100)):'—'}</small></div>
    <div><small>Hoje</small><b class="num" style="color:${cor(dia)}">${dia?sn(dia)+brl(Math.abs(dia)):'—'}</b><small class="num" style="color:${cor(dia)}">${dia&&v?sn(dia)+pct(Math.abs(dia/(v-dia)*100)):(f==='rf'?'rende todo dia útil':'')}</small></div></div>
   ${pendencias()?`<div class="alert warn small"><b>Conferência com a B3:</b> ${pendencias()} pendência${pendencias()>1?'s':''} para revisar.</div>`:''}
   ${!f?`<h2 class="nc-h">Onde está seu dinheiro <button class="small muted" id="ncMetas" style="background:none;border:0;cursor:pointer;text-decoration:underline">metas</button></h2>
   <div class="nc-alloc">${Object.keys(NC_CLS).filter(k=>por[k]>0).map(k=>`<button data-nccat="${k}" style="flex:${por[k]};background:${NC_CLS[k].c}" aria-label="${NC_CLS[k].n}"></button>`).join('')}</div>
-  <div class="nc-classes">${Object.keys(NC_CLS).map(k=>{const p=total?por[k]/total*100:0,m=M[k],d=p-m;return `<button class="nc-cls" data-nccat="${k}"><div class="small muted"><i style="background:${NC_CLS[k].c}"></i>${NC_CLS[k].n}</div><b class="num">${brl(por[k])}</b><div class="nc-meta"><span style="width:${Math.min(100,p)}%;background:${NC_CLS[k].c}"></span><em style="left:${Math.min(100,m)}%"></em></div><div class="small muted num">${pct(p)} · meta ${m}% <span style="color:${Math.abs(d)<3?'inherit':d>0?'var(--bad)':'var(--ok)'}">${Math.abs(d)<3?'no alvo':d>0?'acima':'abaixo'}</span></div></button>`}).join('')}</div>`:''}
+  <div class="nc-classes">${Object.keys(NC_CLS).map(k=>{const p=total?por[k]/total*100:0,m=M[k],d=p-m;return `<button class="nc-cls" data-nccat="${k}"><div class="small muted"><i style="background:${NC_CLS[k].c}"></i>${NC_CLS[k].n}</div><b class="num">${brl(por[k])}</b>${k==='ext'?`<div class="small muted num">${usdF(extTotais().v)}</div>`:''}<div class="nc-meta"><span style="width:${Math.min(100,p)}%;background:${NC_CLS[k].c}"></span><em style="left:${Math.min(100,m)}%"></em></div><div class="small muted num">${pct(p)} · meta ${m}% <span style="color:${Math.abs(d)<3?'inherit':d>0?'var(--bad)':'var(--ok)'}">${Math.abs(d)<3?'no alvo':d>0?'acima':'abaixo'}</span></div></button>`}).join('')}</div>`:''}
   <h2 class="nc-h">Ativos <small class="muted">${L.length}</small></h2>
   <div class="seg" role="group" style="margin-bottom:8px">${[['v','Maior valor'],['r','Resultado'],['a','A–Z']].map(([k,n])=>`<button data-ncord="${k}" aria-pressed="${ord===k}">${n}</button>`).join('')}</div>
   <div class="list">${L.slice(0,lim).map(x=>{const r=x.v-x.ap,rp=x.ap?r/x.ap*100:0;return `<button class="item nc-row" data-ncit="${esc(x.k)}"><span class="nc-bar" style="background:${NC_CLS[x.c].c}"></span>${x.logo}<div class="flex1" style="min-width:0"><div class="tk">${esc(x.t)}</div><div class="small muted ellip">${x.sub}</div><div class="nc-w"><span style="width:${x.v/mxv*100}%"></span></div></div>
@@ -1560,11 +1567,11 @@ function vCarteiraNova(){UI.sub.carteira=UI.sub.carteira||'todos';const f=UI.sub
   <div class="panel nc-set">${SE.slice(0,10).map(([k,val])=>`<div class="row between small"><span>${esc(k)}</span><b class="num">${pct(v?val/v*100:0)}</b></div><div class="meta-bar" style="height:6px;margin:3px 0 9px"><i style="width:${val/SE[0][1]*100}%;background:${f?NC_CLS[f].c:'var(--field)'}"></i></div>`).join('')}</div>
   ${(!f||PC.includes(f))?`<h2 class="nc-h">Proventos${f?' · '+NPC[f]:''} <button class="small" id="ncIrDiv" style="background:none;border:0;color:var(--grain);font-weight:600;cursor:pointer">abrir Dividendos</button></h2>
   <div class="panel">${!f?`<div class="nc-pcls" role="group" aria-label="Tipo de investimento">${[['todos','Todos'],...PC.filter(k=>recAll.some(e=>e.c===k)).map(k=>[k,NPC[k]])].map(([k,n])=>`<button data-ncpcls="${k}" aria-pressed="${pcls===k}">${k!=='todos'?`<i style="background:${NC_CLS[k].c}"></i>`:''}${n}</button>`).join('')}</div>`:''}
-   <div class="row between"><div><div class="small muted">${modoP==='m'?'Últimos 12 meses':'Desde o início'}${pcls!=='todos'?' · '+NPC[pcls]:''}</div><b class="num" style="font:800 22px 'Bricolage Grotesque',sans-serif">${brl(modoP==='m'?prov12:provTotC)}</b></div>
+   <div class="row between"><div><div class="small muted">${modoP==='m'?'Últimos 12 meses':'Desde o início'}${pcls!=='todos'?' · '+NPC[pcls]:''}</div><b class="num" style="font:800 22px 'Bricolage Grotesque',sans-serif">${brl(modoP==='m'?prov12:provTotC)}</b>${pcls==='ext'?`<div class="small muted num">${usdF(rec.filter(e=>modoP!=='m'||e.pag.slice(0,7)>=meses[0]).reduce((s,e)=>s+usdLiqDe(e),0))} líquidos</div>`:''}</div>
    <div class="seg" style="width:140px">${[['m','Mês'],['a','Ano']].map(([k,n])=>`<button data-ncprov="${k}" aria-pressed="${modoP===k}">${n}</button>`).join('')}</div></div>
    <div class="nc-bars${bsel?' sel':''}">${barras.map(b=>`<div data-ncbar="${b.k}" class="${bsel&&bsel.k===b.k?'on':''}" title="${b.nome}: ${brl(b.x.t)}"><em style="height:${b.x.t/bmax*100}%">${(pcls==='todos'?PC:[pcls]).filter(k=>b.x[k]>0).map(k=>`<i style="flex:${b.x[k]};background:${NC_CLS[k].c}"></i>`).join('')}</em><small>${b.l}</small></div>`).join('')}</div>
    ${bsel?pdet(bsel):`<div class="small muted">${modoP==='m'?`Média de ${brl(prov12/12)} por mês · yield ${pct(pvCls?prov12/pvCls*100:0)} ao ano`:'Total recebido por ano'} · toque numa barra para ver o detalhe</div>`}
-   ${pcls==='todos'&&!f?`<div class="nc-pleg">${PC.filter(k=>tot12[k]>0).map(k=>`<button data-ncpcls="${k}"><i style="background:${NC_CLS[k].c}"></i>${NPC[k]}<b class="num">${brl(tot12[k])}</b><small class="num">${pct(tot12.t?tot12[k]/tot12.t*100:0)} · yield ${pct(por[k]?tot12[k]/por[k]*100:0)}</small></button>`).join('')}</div><div class="small muted" style="margin-top:6px">Últimos 12 meses por tipo · valores líquidos</div>`:''}
+   ${pcls==='todos'&&!f?`<div class="nc-pleg">${PC.filter(k=>tot12[k]>0).map(k=>`<button data-ncpcls="${k}"><i style="background:${NC_CLS[k].c}"></i>${NPC[k]}<b class="num">${brl(tot12[k])}</b>${k==='ext'?`<small class="num">${usdF(recAll.filter(e=>e.c==='ext'&&e.pag.slice(0,7)>=meses[0]).reduce((s,e)=>s+usdLiqDe(e),0))}</small>`:''}<small class="num">${pct(tot12.t?tot12[k]/tot12.t*100:0)} · yield ${pct(por[k]?tot12[k]/por[k]*100:0)}</small></button>`).join('')}</div><div class="small muted" style="margin-top:6px">Últimos 12 meses por tipo · valores líquidos</div>`:''}
    ${pcls==='ext'||f==='ext'?`<div class="small muted" style="margin-top:8px">Exterior: dividendos dos ativos que você tinha na data-com, convertidos pelo dólar PTAX do dia, já sem os ${(S.cfg&&S.cfg.irExt!=null?S.cfg.irExt:30)}% retidos nos EUA. Data de pagamento estimada.${XP.length?'':' Ainda buscando os dividendos — abra o app no celular com internet.'}</div>`:''}</div>`:''}
   ${!f?`  <h2 class="nc-h">Próximos 90 dias</h2>
   <div class="list">${prox.length?prox.map(p=>`<div class="item"><div class="nc-dt"><b>${p.d.slice(8)}</b><small>${MESES[+p.d.slice(5,7)-1]}</small></div><div class="flex1"><div class="tk">${esc(p.t)}</div><div class="small muted">${esc(p.s)}</div></div><b class="num" style="color:${NC_CLS[p.c].c}">${brl(p.v)}</b></div>`).join(''):'<div class="item muted small">Nada previsto para os próximos 90 dias.</div>'}</div>
@@ -1637,17 +1644,19 @@ function magico(t){const u=ultimoRendimento(t);const c=ativo(t).cot;return u&&u.
 
 /* ===================== PROVENTOS ===================== */
 function vProventos(){
-  const E=entradas(); const s=UI.sub.proventos;
+  const E=[...entradas(),...extProventos()].sort((a,b)=>a.pag<b.pag?-1:1); const s=UI.sub.proventos;
+  setTimeout(()=>{if(extLista().length&&extProvAtrasado())atualizarProvExt(false)},300);
   let corpo='';
   if(s==='receber'){
     const L=E.filter(e=>e.est==='provisionado'||e.est==='anunciado');
     const tp=L.filter(e=>e.est==='provisionado').reduce((a,e)=>a+e.liq,0), ta=L.filter(e=>e.est==='anunciado').reduce((a,e)=>a+e.liq,0);
-    corpo=`<div class="grid2" style="margin-top:12px"><div class="panel kpi"><div class="l">Provisionado</div><div class="v num">${brl(tp)}</div><div class="l small">data com já passou</div></div><div class="panel kpi"><div class="l">Anunciado</div><div class="v num">${brl(ta)}</div><div class="l small">se mantiver a posição</div></div></div>
+    const ua=L.filter(e=>e.c==='ext'&&e.est==='anunciado').reduce((a,e)=>a+usdLiqDe(e),0);
+    corpo=`<div class="grid2" style="margin-top:12px"><div class="panel kpi"><div class="l">Provisionado</div><div class="v num">${brl(tp)}</div><div class="l small">data com já passou</div></div><div class="panel kpi"><div class="l">Anunciado</div><div class="v num">${brl(ta)}</div><div class="l small">se mantiver a posição${ua?' · exterior '+usdF(ua):''}</div></div></div>
     <div class="list" style="margin-top:12px">${L.map(itemProv).join('')}</div>`;
   }else if(s==='recebidos'){
     const L=E.filter(e=>e.est==='recebido').reverse();
     const grupos={};L.forEach(e=>{(grupos[e.pag.slice(0,7)]=grupos[e.pag.slice(0,7)]||[]).push(e)});
-    corpo=Object.entries(grupos).map(([k,g])=>`<div class="row between" style="margin:16px 2px 6px"><b>${mLbl(k)}/${k.slice(0,4)}</b><span class="num muted">${brl(g.reduce((a,e)=>a+e.liq,0))}</span></div><div class="list">${g.map(itemProv).join('')}</div>`).join('');
+    corpo=Object.entries(grupos).map(([k,g])=>{const gu=g.filter(e=>e.c==='ext').reduce((a,e)=>a+usdLiqDe(e),0);return `<div class="row between" style="margin:16px 2px 6px"><b>${mLbl(k)}/${k.slice(0,4)}</b><span class="num muted">${brl(g.reduce((a,e)=>a+e.liq,0))}${gu?' · exterior '+usdF(gu):''}</span></div><div class="list">${g.map(itemProv).join('')}</div>`}).join('');
   }else if(s==='calendario'){
     const ym=UI.mesSel||HOJE.slice(0,7);
     const L=E.filter(e=>e.pag.slice(0,7)===ym||e.com.slice(0,7)===ym);
@@ -1655,7 +1664,7 @@ function vProventos(){
     ev.sort((a,b)=>a.d<b.d?-1:1);
     on('#mesAnt','click',()=>{UI.mesSel=addM(ym,-1);render()});on('#mesProx','click',()=>{UI.mesSel=addM(ym,1);render()});
     corpo=`<div class="row between" style="margin:14px 0 8px"><button class="btn sec" id="mesAnt" aria-label="Mês anterior">‹</button><b>${mLbl(ym)}/${ym.slice(0,4)}</b><button class="btn sec" id="mesProx" aria-label="Próximo mês">›</button></div>
-    <div class="list">${ev.map(x=>`<div class="item"><div style="width:44px" class="right"><div class="tk">${x.d.slice(8,10)}</div><div class="small muted">${mLbl(x.d.slice(0,7))}</div></div><div class="flex1"><div class="row" style="gap:8px"><span class="tk">${x.e.t}</span><span class="badge ${x.k==='com'?'b-warn':EST_CLS[x.e.est]}">${x.k==='com'?'Data com':EST_LBL[x.e.est]}</span></div><div class="small muted">${TIPO_LBL[x.e.tipo]}${x.k==='com'?' · última data para ter direito':' · pagamento'}</div></div><div class="num right">${x.k==='pag'?brl(x.e.liq):''}</div></div>`).join('')||'<div class="item muted">Nada neste mês.</div>'}</div>`;
+    <div class="list">${ev.map(x=>`<div class="item"><div style="width:44px" class="right"><div class="tk">${x.d.slice(8,10)}</div><div class="small muted">${mLbl(x.d.slice(0,7))}</div></div><div class="flex1"><div class="row" style="gap:8px"><span class="tk">${x.e.t}</span><span class="badge ${x.k==='com'?'b-warn':EST_CLS[x.e.est]}">${x.k==='com'?'Data com':EST_LBL[x.e.est]}</span></div><div class="small muted">${TIPO_LBL[x.e.tipo]}${x.k==='com'?' · última data para ter direito':' · pagamento'}</div></div><div class="num right">${x.k==='pag'?brl(x.e.liq)+(x.e.c==='ext'?`<div class="small muted">${usdF(usdLiqDe(x.e))}</div>`:''):''}</div></div>`).join('')||'<div class="item muted">Nada neste mês.</div>'}</div>`;
   }else{
     corpo=projecaoChart(E);
   }
@@ -1674,7 +1683,7 @@ function projecaoChart(E){
   <div class="panel chart" style="margin-top:10px"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Proventos por mês">
   <line x1="${xCur+bw}" x2="${xCur+bw}" y1="10" y2="${H-20}" stroke="var(--line)" stroke-dasharray="3 3"/><text x="${xCur+bw+3}" y="16" font-size="9" fill="var(--muted)">hoje</text>${bars}</svg>
   <div class="legend" style="color:var(--muted)">${Object.entries(cores).map(([k,c])=>`<span><i class="dot" style="background:${c}"></i>${EST_LBL[k]}</span>`).join('')}</div></div>
-  <p class="small muted">Projeção: FIIs pela média dos últimos 6 rendimentos; ações repetindo os pagamentos do último ano. Pode desligar em Configurações.</p>`;
+  <p class="small muted">Projeção: FIIs pela média dos últimos 6 rendimentos; ações repetindo os pagamentos do último ano; exterior pelos dividendos já anunciados (sem projeção). Pode desligar em Configurações.</p>`;
 }
 
 /* ===================== LANÇAR ===================== */
