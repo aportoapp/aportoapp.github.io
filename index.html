@@ -543,11 +543,13 @@ async function buscarProventosOnline(silencioso){
   S.cfg.ultimosProventos=new Date().toISOString();S.cfg.falhaProventos=falha;save();render();
   if(!silencioso)toast(ok?`Proventos de ${ok} ativos atualizados${falha.length?`; sem resposta: ${falha.slice(0,4).join(', ')}`:''}.`:(NATIVO?'Não consegui buscar os proventos agora.':'No navegador a busca é bloqueada; no app ela funciona.'));
 }
+const CORRECOES_PROV_ONLINE={'ROMI3|2026-09-29|jcp|0.28':'2027-12-31'};
 function provOnlineEntradas(base){
   const out=[];const ini=somaDias(HOJE,-400);
   for(const t in (S.provOnline||{})){
     const itens=S.provOnline[t].itens||[];const ultB3=base.filter(b=>b.t===t&&b.b3&&b.est==='recebido').map(b=>b.pag).sort().pop()||'';
-    for(const p of itens){
+    for(const p0 of itens){
+      const p=Object.assign({},p0);const corr=CORRECOES_PROV_ONLINE[t+'|'+p.com+'|'+p.tipo+'|'+p.v];if(corr)p.pag=corr;
       if(p.com<ini)continue;
       if(p.pag&&p.pag<=ultB3)continue;
       if(base.some(b=>b.t===t&&b.tipo===p.tipo&&p.pag&&Math.abs(new Date(b.pag)-new Date(p.pag))<=5*864e5))continue;
